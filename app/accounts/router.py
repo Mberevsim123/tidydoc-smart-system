@@ -92,10 +92,10 @@ def change_password(data: PasswordChange, request: Request, response: Response, 
 @router.post("/delete", status_code=204)
 def delete_account(data: Confirmation, request: Request, response: Response, user: CurrentUser,
                    accounts: Accounts, db: Db, settings: AppSettings) -> None:  # fmt: skip
-    """Removes the account, its documents and its files for good."""
+    """Removes the account, its jobs and its files for good."""
     request.app.state.limiter.hit(f"password:{user.id}", 6, 900)
     accounts.confirm_password(user, data.password)
-    request.app.state.documents.delete_all_for(db, user.id)
+    request.app.state.jobs.delete_all_for(db, user.id)
     db.delete(user)
     db.commit()
     response.delete_cookie(cookie_name(settings), path="/", secure=settings.production, httponly=True)

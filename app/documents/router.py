@@ -110,7 +110,7 @@ def delete_document(document_id: DocumentId, request: Request, user: CurrentUser
 @router.get("/documents/{document_id}/pages/{number}")
 def page_image(document_id: DocumentId, number: Annotated[int, Path(ge=1)], request: Request, user: CurrentUser,
                db: Db) -> Response:  # fmt: skip
-    job, pdf = _service(request).result(db, user.id, document_id, "pdf")
+    job, pdf = _service(request).result(db, user.id, document_id, "result.pdf")
     if number > job.report["pages"]:
         raise NotFound("There is no such page.")
     # The address carries the revision, so a corrected document never shows an old picture.
@@ -121,7 +121,7 @@ def page_image(document_id: DocumentId, number: Annotated[int, Path(ge=1)], requ
 @router.get("/documents/{document_id}/download/{kind}")
 def download(document_id: DocumentId, kind: Literal["docx", "pdf"], request: Request, user: CurrentUser,
              db: Db) -> Response:  # fmt: skip
-    job, content = _service(request).result(db, user.id, document_id, kind)
+    job, content = _service(request).result(db, user.id, document_id, f"result.{kind}")
     name = quote(f"{job.name} - formatted.{kind}", safe="")
     return Response(content, media_type=MEDIA[kind],
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})  # fmt: skip

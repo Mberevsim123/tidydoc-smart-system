@@ -51,7 +51,8 @@ def submit(client, content=None, name="my project.docx", ask=ASK):
 
 
 def finish(client, document_id):
-    for _ in range(300):
+    deadline = time.monotonic() + 150  # LibreOffice can need 20 seconds a pass on a busy laptop
+    while time.monotonic() < deadline:
         job = client.get(f"/api/documents/{document_id}").json()
         if job["status"] in ("ready", "failed"):
             return job

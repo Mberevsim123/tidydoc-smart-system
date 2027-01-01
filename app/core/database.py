@@ -31,6 +31,7 @@ class Database:
         self.engine: Engine = create_engine(
             url,
             pool_pre_ping=True,
+            hide_parameters=True,  # errors must not repeat what a user typed
             connect_args={"check_same_thread": False, "timeout": 15} if sqlite else {},
         )
         if sqlite:

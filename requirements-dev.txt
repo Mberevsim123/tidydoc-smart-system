@@ -1,4 +1,5 @@
 -r requirements.txt
+pypdfium2==5.11.0; sys_platform == "darwin"  # the newest release that still installs on macOS 12
 pytest
 ruff
 pip-audit

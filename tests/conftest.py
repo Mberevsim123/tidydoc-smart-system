@@ -1,6 +1,7 @@
 import io
 import re
 
+import pypdfium2 as pdfium
 import pytest
 from docx import Document
 from pypdf import PdfReader
@@ -21,6 +22,14 @@ class Formatted:
 
     def style_of(self, text):
         return next(p.style.name for p in self.doc.paragraphs if p.text.strip().startswith(text))
+
+    def footers(self):
+        """What stands in the bottom inch of each page, wherever the PDF happens to store it."""
+        document = pdfium.PdfDocument(self.result.pdf)
+        try:
+            return [page.get_textpage().get_text_bounded(top=72).strip() for page in document]
+        finally:
+            document.close()
 
     def contents(self, title="TABLE OF CONTENTS"):
         """(entry, printed page) pairs exactly as a reader sees them."""

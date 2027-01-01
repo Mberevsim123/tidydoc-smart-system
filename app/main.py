@@ -19,13 +19,17 @@ from .accounts.router import router as accounts_router
 from .core.config import Settings, get_settings
 from .core.database import Database
 from .core.errors import AppError
-from .core.middleware import BodyLimit, CrossSiteGuard, SecurityHeaders
+from .core.logs import describe
+from .core.middleware import BodyLimit, CrossSiteGuard, SafeErrors, SecurityHeaders
 from .core.rate_limit import RateLimiter
 from .documents.router import router as documents_router
 from .documents.service import DocumentService
-from .documents.storage import FileStorage
 from .engine.pipeline import DocumentFormatter
 from .engine.renderer import Renderer
+from .jobs.queue import ThreadQueue
+from .jobs.runner import JobRunner
+from .jobs.service import JobLimits
+from .jobs.storage import FileStorage
 from .spec.assisted import AssistedInterpreter
 from .spec.interpreter import Interpreter, RuleInterpreter
 
@@ -40,11 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.documents.resume()
-        cleaner = asyncio.create_task(_keep_clean(app.state.documents))
+        jobs.resume()
+        cleaner = asyncio.create_task(_keep_clean(jobs))
         yield
         cleaner.cancel()
-        await asyncio.to_thread(app.state.documents.close)
+        await asyncio.to_thread(jobs.close)
 
     hidden = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.production else {}
     app = FastAPI(title="TidyDoc", version="0.1.0", lifespan=lifespan, **hidden)
@@ -53,13 +57,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = database
     app.state.limiter = RateLimiter()
     app.state.rules = rules
+    jobs = JobRunner(
+        database, FileStorage(settings.storage_dir), lambda run: ThreadQueue(run, settings.workers)
+    )
+    app.state.jobs = jobs
     app.state.documents = DocumentService(
-        settings, database, FileStorage(settings.storage_dir), DocumentFormatter(Renderer(settings.render_timeout)),
-        _interpreter(settings, rules),
+        jobs, JobLimits(keep_hours=settings.keep_files_hours, daily=settings.daily_documents),
+        DocumentFormatter(Renderer(settings.render_timeout)), _interpreter(settings, rules),
     )  # fmt: skip
 
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(BodyLimit, limit=settings.max_upload_bytes + 64 * 1024)
+    app.add_middleware(SafeErrors)
     app.add_middleware(SecurityHeaders, production=settings.production)
     _handle_errors(app)
     app.include_router(accounts_router)
@@ -88,12 +97,12 @@ def _interpreter(settings: Settings, rules: RuleInterpreter) -> Interpreter:
     return AssistedInterpreter(rules, client, settings.ai_model)
 
 
-async def _keep_clean(documents: DocumentService) -> None:
+async def _keep_clean(jobs: JobRunner) -> None:
     while True:
         try:
-            await asyncio.to_thread(documents.purge_expired)
-        except Exception:
-            log.exception("clean-up failed; will try again")
+            await asyncio.to_thread(jobs.purge_expired)
+        except Exception as error:
+            log.error("clean-up failed; will try again: %s", describe(error))
         await asyncio.sleep(CLEANUP_SECONDS)
 
 
@@ -107,11 +116,6 @@ def _handle_errors(app: FastAPI) -> None:
         # The submitted values are left out: they may contain a password.
         fields = {str(e["loc"][-1]): e["type"] for e in error.errors()}
         return JSONResponse({"detail": _explain(fields), "fields": list(fields)}, 422)
-
-    @app.exception_handler(Exception)
-    async def unexpected(_: Request, error: Exception) -> JSONResponse:
-        log.error("unhandled error", exc_info=error)
-        return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, 500)
 
 
 def _explain(fields: dict[str, str]) -> str:

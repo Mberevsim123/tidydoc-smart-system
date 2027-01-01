@@ -2,17 +2,54 @@
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .logs import describe
+
+log = logging.getLogger("tidydoc")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
     "font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
+
+
+class ResponseInterrupted(Exception):
+    """The answer had already begun when something failed, so the connection has to be dropped."""
+
+
+class SafeErrors:
+    """Answers unexpected errors and logs them without their messages, which may quote private data.
+
+    This is middleware, not an exception handler, because the web server prints in full whatever a handler sees.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self._app(scope, receive, send)
+        started = False
+
+        async def watched(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            return await self._app(scope, receive, watched)
+        except Exception as error:
+            log.error("unexpected error: %s", describe(error))
+        if started:
+            raise ResponseInterrupted
+        sorry = JSONResponse({"detail": "Something went wrong on our side. Please try again."}, 500)
+        return await sorry(scope, receive, send)
 
 
 class SecurityHeaders:

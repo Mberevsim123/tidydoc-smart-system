@@ -75,9 +75,8 @@ def test_stale_contents_list_is_replaced(project):
 
 
 def test_page_numbers_restart_and_cover_is_clean(project):
-    last = [p.strip().splitlines()[-1].strip() for p in project.pages]
-    assert last[0] == "DECEMBER, 2026"
-    assert last[1:7] == ["ii", "iii", "iv", "v", "vi", "1"]
+    assert project.pages[0].strip().endswith("DECEMBER, 2026")
+    assert project.footers()[:7] == ["", "ii", "iii", "iv", "v", "vi", "1"]
 
 
 def test_wide_pictures_are_shrunk_to_fit(project):

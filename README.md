@@ -20,7 +20,14 @@ uvicorn app.main:create_app --factory --reload
 Open http://localhost:8000. The API reference is at http://localhost:8000/docs.
 
 The server runs on Linux and macOS. On Windows use WSL or Docker. On macOS, put LibreOffice's `soffice`
-on your PATH.
+on your PATH:
+
+```bash
+export PATH="/Applications/LibreOffice.app/Contents/MacOS:$PATH"
+```
+
+On a Mac, always install `requirements-dev.txt`: it picks a `pypdfium2` that still runs on macOS 12. Servers use the newer
+one in `requirements.txt`.
 
 ## Run it with Docker
 
@@ -46,5 +53,8 @@ docker compose up --build
 | `python -m app.cli promote you@example.com` | Make a user an administrator |
 | `python -m app.cli reset-password user@example.com` | Set a new password for a user who forgot theirs |
 | `pip-audit -r requirements.txt` | Check the libraries for known security problems |
+
+GitHub Actions (`.github/workflows/tests.yml`) runs the tests, the code checks, the migrations and the Docker image on
+every push.
 
 Design decisions, security and known limits are in [docs/ENGINEERING.md](docs/ENGINEERING.md).

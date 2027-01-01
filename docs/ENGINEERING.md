@@ -10,7 +10,8 @@
 | R4 | Never change the author's words | `integrity.py`, run on **every** document, and its tests |
 | R5 | Give correct page numbers in contents lists | `test_every_contents_entry_points_to_the_right_page` |
 | R6 | Let the user correct the result in words | refine step in the journey test |
-| R7 | Keep each user's documents private | `test_one_user_can_never_reach_anothers_things` |
+| R7 | Keep each user's documents private | `test_one_user_can_never_reach_anothers_things`, `test_ownership_holds_for_every_feature` |
+| R8 | Keep what users write out of the logs | the last group of tests in `test_jobs.py` |
 
 ## 2. Structure
 
@@ -19,15 +20,22 @@ app/
   spec/        what the user wants     models.py, interpreter.py, assisted.py (optional AI)
   engine/      how it is done          readers > cleaner > structure > styler > layout > contents > integrity
                pipeline.py runs them in order; renderer.py drives LibreOffice
-  documents/   uploads, jobs, files    validation.py, storage.py, service.py, router.py
+  jobs/        the life of any job     service.py (accept, hand over, expire), runner.py (background work),
+               shared by all features  queue.py, storage.py, models.py
+  documents/   the formatting feature  validation.py, service.py, router.py
   accounts/    who you are, what you may do
   core/        settings, database, middleware, rate limits
   web/static/  the interface (no build step)
   main.py      wires everything together
 ```
 
-Dependencies point one way: `documents` uses `engine`, `engine` uses `spec`, and `spec` knows nothing else.
+Dependencies point one way: `documents` uses `jobs` and `engine`, `engine` uses `spec`, and `spec` knows nothing else.
+`jobs` does not know which features exist. `test_dependencies_point_one_way` checks this.
 The engine has no idea that a web server exists, so it can be reused in a bot or a command-line tool.
+
+A feature joins the job system by extending two classes: `JobRecord` (its table) and `JobService` (how to accept a
+request, and `work()`, which does the job and returns files and column values). Queueing, ownership, quotas, expiry,
+resuming after a restart and deletion are inherited. `test_jobs.py` proves it with a made-up feature.
 
 `FormatSpec` is the contract in the middle. The interpreter only produces one; the engine only consumes one.
 
@@ -42,6 +50,8 @@ The engine has no idea that a web server exists, so it can be reused in a bot or
 | Measure pages with LibreOffice | Contents lists are right on opening | LibreOffice and Word can break a page differently (see 5) |
 | Server-side sessions, not JWT | Sign-out and password changes take effect at once | One small database read per request |
 | Threads and in-memory limits, not Redis/Celery | One process to run while the product is new | One server process only (see 6) |
+| One table per feature, with shared columns from `JobRecord` | Formatting data did not have to move; each feature stays simple to query | A list of "everything I made" needs one query per feature |
+| Log the kind and place of an error, never its message | Messages often quote the value that caused them | Faults are a little harder to investigate; LibreOffice's own error text is not kept |
 | SQLite by default | Nothing to install | Move to PostgreSQL through `TIDYDOC_DATABASE_URL` (add the `psycopg` driver) when traffic grows |
 
 ## 4. Security
@@ -58,6 +68,7 @@ The engine has no idea that a web server exists, so it can be reused in a bot or
 | XML entity attacks, macros, hidden calls to other servers | Refused, or neutralised before LibreOffice sees the file |
 | Text crafted to slow the server | Instructions are matched clause by clause with simple patterns (timed in tests); limits on paragraph length and paragraphs per document |
 | A file that hangs LibreOffice | Separate throw-away profile, time limit, whole process group killed |
+| Private data in the logs | Errors are logged by type and place only; database errors hide their values; unexpected errors never reach the web server's own log |
 | Left-over private files | Deleted after 24 hours, on request, and with the account |
 
 `pip-audit` reports CVE-2026-137940 in Pillow, which has no fixed release yet. It needs the `ImageMath` module, which
@@ -80,14 +91,18 @@ rate-limited.
   and nothing else is changed.
 - Chatbot talk ("Certainly! Here is...") and raw formulas ($x^2$) are pointed out, never removed or converted.
 - Documents over 30,000 paragraphs are refused.
+- Starting the server re-queues every unfinished job. With two servers, one job could run twice (to be solved together
+  with the Redis queue).
+- Uploads over 1 MB pass through an unencrypted temporary file, and file names and report warnings are stored as plain
+  text (to be solved together with file encryption).
 - Not supported: PDF and old .doc uploads, columns, watermarks, automatic heading numbers.
 
 ## 6. Growing it
 
-1. **Several servers:** replace the thread pool with a queue (Celery, RQ) inside `DocumentService`, replace
-   `RateLimiter` with Redis, and `FileStorage` with S3. Each is a single class.
+1. **Several servers:** replace `ThreadQueue` with a shared queue, `RateLimiter` with Redis, and `FileStorage` with
+   S3. Each is a single class.
 2. **Payments:** add a `billing` package (Paystack checkout plus a signature-checked webhook) and check the balance
-   in `DocumentService._check_quota`.
+   in `JobService.check_quota`.
 3. **A new setting:** add a field to `FormatSpec`, a rule to `RuleInterpreter`, its effect in the engine, and a test.
 
 ## 7. Sprint record
@@ -100,3 +115,9 @@ rate-limited.
 | 4 | Interface | Page previews stretched on phones |
 | 5 | Packaging and documentation | See the test suite |
 | 6 | Second review, hostile testing | "Don't justify" justified the text; "increase the line spacing" enlarged the font; "abstract in single spacing" changed the whole document; `**class**es` made the app refuse the document; crafted text could hold the server for seconds; two corrections sent together could both run |
+
+### Second phase: data cleaning and letters
+
+| Sprint | Delivered | Notable problems found by testing |
+|---|---|---|
+| 1 | Shared job system (`app/jobs`), safe error logs, GitHub Actions | Database errors repeated user data; the web server printed full error messages even though the app handled them; two tests depended on the computer (footer text order, a 30-second wait) |
