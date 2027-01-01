@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from ..core.columns import EncryptedText
 from ..core.database import Base, UtcDateTime, now
 
 
@@ -25,9 +26,11 @@ class JobRecord(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid4().hex)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    name: Mapped[str] = mapped_column(String(160))
+    name: Mapped[str] = mapped_column(EncryptedText("job.name"))
     status: Mapped[str] = mapped_column(String(10), default=Status.QUEUED, index=True)
     revision: Mapped[int] = mapped_column(default=1)
     error: Mapped[str | None] = mapped_column(String(300))
+    sealed: Mapped[bool] = mapped_column(default=True)  # False only for files from before encryption
+    fingerprint: Mapped[str | None] = mapped_column(String(64))  # SHA-256 of the original file
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=now)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)

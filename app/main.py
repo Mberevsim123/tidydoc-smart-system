@@ -17,11 +17,14 @@ from sqlalchemy import text
 
 from .accounts.router import router as accounts_router
 from .core.config import Settings, get_settings
+from .core.crypto import FileCipher, TextCipher
 from .core.database import Database
 from .core.errors import AppError
+from .core.keys import load_keys
 from .core.logs import describe
 from .core.middleware import BodyLimit, CrossSiteGuard, SafeErrors, SecurityHeaders
 from .core.rate_limit import RateLimiter
+from .core.workspace import remove_abandoned_workspaces
 from .documents.router import router as documents_router
 from .documents.service import DocumentService
 from .engine.pipeline import DocumentFormatter
@@ -52,14 +55,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     hidden = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.production else {}
     app = FastAPI(title="TidyDoc", version="0.1.0", lifespan=lifespan, **hidden)
-    database = Database(settings.database_url)
+    keys = load_keys(settings)  # stops the server here if production has no proper key
+    database = Database(settings.database_url, TextCipher(keys))
     app.state.settings = settings
     app.state.database = database
     app.state.limiter = RateLimiter()
     app.state.rules = rules
-    jobs = JobRunner(
-        database, FileStorage(settings.storage_dir), lambda run: ThreadQueue(run, settings.workers)
-    )
+    files = FileStorage(settings.storage_dir, FileCipher(keys))
+    jobs = JobRunner(database, files, lambda run: ThreadQueue(run, settings.workers))
     app.state.jobs = jobs
     app.state.documents = DocumentService(
         jobs, JobLimits(keep_hours=settings.keep_files_hours, daily=settings.daily_documents),
@@ -101,6 +104,7 @@ async def _keep_clean(jobs: JobRunner) -> None:
     while True:
         try:
             await asyncio.to_thread(jobs.purge_expired)
+            await asyncio.to_thread(remove_abandoned_workspaces)
         except Exception as error:
             log.error("clean-up failed; will try again: %s", describe(error))
         await asyncio.sleep(CLEANUP_SECONDS)

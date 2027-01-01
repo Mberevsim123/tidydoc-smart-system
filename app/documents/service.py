@@ -48,7 +48,7 @@ class DocumentService(JobService[DocumentJob]):
         reading = self._interpret(instructions)
         job = DocumentJob(user_id=user_id, name=name, extension=extension, instructions=instructions,
                           **self._reading(reading))  # fmt: skip
-        return self.accept(db, job, {f"source{extension}": content})
+        return self.accept(db, job, content)
 
     def refine(self, db: Session, user_id: str, document_id: str, instructions: str) -> DocumentJob:
         """Applies a correction on top of the current settings, starting again from the original file."""
@@ -58,8 +58,11 @@ class DocumentService(JobService[DocumentJob]):
         history = f"{job.instructions}\n{instructions}"[-8000:]
         return self.restart(db, job, {"instructions": history, **self._reading(reading)})
 
+    def original_name(self, job: DocumentJob) -> str:
+        return f"source{job.extension}"
+
     def work(self, job: DocumentJob) -> JobResult:
-        source = self.files.read(job.id, f"source{job.extension}")
+        source = self.read(job, self.original_name(job))
         made = self._formatter.format(source, job.extension, FormatSpec.model_validate(job.spec))
         return JobResult(files={"result.docx": made.docx, "result.pdf": made.pdf},
                          values={"report": asdict(made.report)})  # fmt: skip

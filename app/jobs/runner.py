@@ -45,9 +45,10 @@ class JobRunner:
             db.commit()
             try:
                 result = service.work(job)
+                service.check_original(job)
                 db.refresh(job)  # fails if the owner deleted the job meanwhile
                 for name, content in result.files.items():
-                    self.files.write(job.id, name, content)
+                    self.files.write(service.ref(job, name), content)
                 for column, value in result.values.items():
                     setattr(job, column, value)
                 job.status = Status.READY

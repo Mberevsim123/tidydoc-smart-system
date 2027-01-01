@@ -1,5 +1,7 @@
 -r requirements.txt
-pypdfium2==5.11.0; sys_platform == "darwin"  # the newest release that still installs on macOS 12
+# On a Mac, the newest releases that still install on macOS 12. Servers use the newer ones in requirements.txt.
+cryptography==48.0.1; sys_platform == "darwin"
+pypdfium2==5.11.0; sys_platform == "darwin"
 pytest
 ruff
 pip-audit

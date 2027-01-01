@@ -29,5 +29,16 @@ class TooLarge(AppError):
     status = 413
 
 
+class Refused(AppError):
+    """Something stored here was changed, swapped or damaged. We would rather hand over nothing."""
+
+    status = 500
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This file did not pass our safety check, so we stopped. Please delete it and upload it again."
+        )
+
+
 class TooManyRequests(AppError):
     status = 429

@@ -4,6 +4,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]   # put an HTTPS proxy such as Caddy in front
     env_file: [{ path: .env, required: false }]
     volumes: ["data:/srv/data"]
+    tmpfs: ["/tmp:size=512m,mode=1777,nosuid,nodev"]   # readable working copies stay in memory
     restart: unless-stopped
     mem_limit: 2g
     pids_limit: 300

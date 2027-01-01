@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/tidydoc.db"
     storage_dir: Path = Path("data/files")
 
+    # "1:<key>", newest first when there are several. Create one with: python -m app.cli new-key
+    master_keys: SecretStr = SecretStr("")
+
     session_days: int = Field(14, ge=1, le=90)
     max_upload_mb: int = Field(20, ge=1, le=100)
     daily_documents: int = Field(30, ge=1)

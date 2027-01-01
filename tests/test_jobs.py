@@ -13,8 +13,10 @@ from sqlalchemy.orm import Mapped
 
 from app.accounts.models import User
 from app.core.config import Settings
+from app.core.crypto import FileCipher, TextCipher
 from app.core.database import Base, Database, now
 from app.core.errors import Conflict, NotFound, TooManyRequests
+from app.core.keys import MasterKeys
 from app.core.logs import describe
 from app.jobs.models import JobRecord, Status
 from app.jobs.queue import ThreadQueue
@@ -49,22 +51,26 @@ class ShoutService(JobService[ShoutJob]):
 
     def submit(self, db, user_id, content):
         self.check_quota(db, user_id)
-        return self.accept(db, ShoutJob(user_id=user_id, name="shout"), {"source.txt": content})
+        return self.accept(db, ShoutJob(user_id=user_id, name="shout"), content)
+
+    def original_name(self, job):
+        return "source.txt"
 
     def work(self, job):
         self.started.set()
         assert self.gate.wait(10)
         if self.error:
             raise self.error
-        loud = self.files.read(job.id, "source.txt").upper()
+        loud = self.read(job, "source.txt").upper()
         return JobResult(files={"result.txt": loud}, values={"length": len(loud)})
 
 
 class Bench:
     def __init__(self, folder):
-        self.database = Database(f"sqlite:///{folder}/jobs.db")
+        keys = MasterKeys.parse(MasterKeys.generate())
+        self.database = Database(f"sqlite:///{folder}/jobs.db", TextCipher(keys))
         Base.metadata.create_all(self.database.engine)
-        self.files = FileStorage(folder / "files")
+        self.files = FileStorage(folder / "files", FileCipher(keys))
         self.runner = JobRunner(self.database, self.files, lambda run: ThreadQueue(run, 1))
         self.shouts = ShoutService(self.runner, JobLimits(keep_hours=24, daily=4, active=2))
         with self.database.session() as db:

@@ -26,8 +26,8 @@ on your PATH:
 export PATH="/Applications/LibreOffice.app/Contents/MacOS:$PATH"
 ```
 
-On a Mac, always install `requirements-dev.txt`: it picks a `pypdfium2` that still runs on macOS 12. Servers use the newer
-one in `requirements.txt`.
+On a Mac, always install `requirements-dev.txt`: it picks versions of `cryptography` and `pypdfium2` that still run on
+macOS 12. Servers use the newer ones in `requirements.txt`.
 
 ## Run it with Docker
 
@@ -38,10 +38,14 @@ docker compose up --build
 ## Put it online
 
 1. Copy `.env.example` to `.env` and set `TIDYDOC_PRODUCTION=true`.
-2. Put an HTTPS proxy in front (Caddy, Nginx). Sign-in cookies are only sent over HTTPS in production.
-3. Set `FORWARDED_ALLOW_IPS` to the proxy's address so that rate limits see real visitors.
-4. Allow at least 2 GB of memory. LibreOffice does not fit on most free hosting plans.
-5. Back up the `data` volume.
+2. Run `python -m app.cli new-key` and put the result in `TIDYDOC_MASTER_KEYS`. Keep a copy in a password manager, away
+   from the data backups. **If the key is lost, nobody can open the stored files again.** The server does not start
+   without it.
+3. Put an HTTPS proxy in front (Caddy, Nginx). Sign-in cookies are only sent over HTTPS in production.
+4. Set `FORWARDED_ALLOW_IPS` to the proxy's address so that rate limits see real visitors.
+5. Allow at least 2 GB of memory. LibreOffice does not fit on most free hosting plans.
+6. Without Docker, point `TMPDIR` to a folder in memory (such as `/dev/shm`): uploads and working copies pass through it.
+7. Back up the `data` volume, but never together with the master key.
 
 ## Everyday commands
 
@@ -52,7 +56,16 @@ docker compose up --build
 | `alembic revision --autogenerate -m "what changed"` | New database migration |
 | `python -m app.cli promote you@example.com` | Make a user an administrator |
 | `python -m app.cli reset-password user@example.com` | Set a new password for a user who forgot theirs |
+| `python -m app.cli new-key` | Create a master key |
+| `python -m app.cli rotate-keys` | Move everything to the newest master key |
 | `pip-audit -r requirements.txt` | Check the libraries for known security problems |
+
+### Changing the master key
+
+1. Run `python -m app.cli new-key`. Put the new key **first** in `TIDYDOC_MASTER_KEYS`, then a comma, then the old one.
+2. Restart the server. New files now use the new key, and old files still open.
+3. At a quiet moment, run `python -m app.cli rotate-keys`.
+4. When it reports no problems, remove the old key and restart.
 
 GitHub Actions (`.github/workflows/tests.yml`) runs the tests, the code checks, the migrations and the Docker image on
 every push.

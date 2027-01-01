@@ -4,6 +4,7 @@ from uuid import uuid4
 from sqlalchemy import JSON, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from ..core.columns import EncryptedJson
 from ..core.database import Base, UtcDateTime, now
 from ..jobs.models import JobRecord
 
@@ -18,7 +19,9 @@ class DocumentJob(JobRecord):
     spec: Mapped[dict] = mapped_column(JSON)
     understood: Mapped[list] = mapped_column(JSON, default=list)
     not_understood: Mapped[list] = mapped_column(JSON, default=list)
-    report: Mapped[dict | None] = mapped_column(JSON)
+    report: Mapped[dict | None] = mapped_column(
+        EncryptedJson("documents.report")
+    )  # warnings may quote the text
 
 
 class SavedFormat(Base):

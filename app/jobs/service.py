@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, ClassVar, Generic, TypeVar
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..core.database import now
-from ..core.errors import Conflict, NotFound, TooManyRequests
+from ..core.errors import AppError, Conflict, NotFound, Refused, TooManyRequests
 from .models import BUSY, JobRecord, Status
 from .queue import Ticket
 from .runner import JobRunner
+from .storage import FileRef
 
+security = logging.getLogger("tidydoc.security")
 J = TypeVar("J", bound=JobRecord)
 
 
@@ -62,7 +66,13 @@ class JobService(ABC, Generic[J]):
     def work(self, job: J) -> JobResult:
         """Runs in the background. Returns what to keep; must not change the job itself."""
 
+    @abstractmethod
+    def original_name(self, job: J) -> str:
+        """The stored name of the file the user gave us."""
+
     def explain(self, error: Exception) -> str:
+        if isinstance(error, AppError):  # already written for the user
+            return error.message
         return self.explained.get(type(error), self.wording.failed)
 
     # ---- accepting -----------------------------------------------------------------------------
@@ -74,12 +84,12 @@ class JobService(ABC, Generic[J]):
         if db.scalar(mine.where(self.model.created_at > now() - timedelta(days=1))) >= self._limits.daily:
             raise TooManyRequests("You have reached today's limit. Please come back tomorrow.")
 
-    def accept(self, db: Session, job: J, files: dict[str, bytes]) -> J:
+    def accept(self, db: Session, job: J, original: bytes) -> J:
         job.expires_at = now() + timedelta(hours=self._limits.keep_hours)
+        job.fingerprint = hashlib.sha256(original).hexdigest()
         db.add(job)
         db.flush()
-        for name, content in files.items():
-            self.files.write(job.id, name, content)
+        self.files.write(self.ref(job, self.original_name(job)), original)
         db.commit()
         self._enqueue(job)
         return job
@@ -124,32 +134,55 @@ class JobService(ABC, Generic[J]):
         job = self.get(db, user_id, job_id)
         if job.status != Status.READY:
             raise Conflict(self.wording.not_ready)
-        return job, self.files.read(job.id, file)
+        return job, self.read(job, file)
+
+    # ---- files ---------------------------------------------------------------------------------
+
+    @staticmethod
+    def ref(job: J, name: str) -> FileRef:
+        return FileRef(job.user_id, job.id, name, job.sealed)
+
+    def read(self, job: J, name: str) -> bytes:
+        return self.files.read(self.ref(job, name))
+
+    def check_original(self, job: J) -> None:
+        """Proves that the user's own file is still exactly what they gave us."""
+        if job.fingerprint is None:  # accepted before fingerprints existed
+            return
+        digest = hashlib.sha256()
+        for chunk in self.files.chunks(self.ref(job, self.original_name(job))):
+            digest.update(chunk)
+        if digest.hexdigest() != job.fingerprint:
+            security.warning("original changed: kind=%s job=%s", self.kind, job.id)
+            raise Refused
 
     # ---- removing and recovering ---------------------------------------------------------------
 
     def delete(self, db: Session, user_id: str, job_id: str) -> None:
-        self._remove(db, self.get(db, user_id, job_id))
+        mine = (self.model.id == job_id, self.model.user_id == user_id, self.model.expires_at > now())
+        if not self._remove_where(db, *mine):
+            raise NotFound(self.wording.missing)
         db.commit()
 
     def delete_all_for(self, db: Session, user_id: str) -> None:
-        for job in db.scalars(select(self.model).where(self.model.user_id == user_id)):
-            self._remove(db, job)
-        db.flush()
+        self._remove_where(db, self.model.user_id == user_id)
 
     def purge_expired(self) -> int:
         with self._runner.database.session() as db:
-            expired = db.scalars(select(self.model).where(self.model.expires_at <= now())).all()
-            for job in expired:
-                self._remove(db, job)
+            removed = self._remove_where(db, self.model.expires_at <= now())
             db.commit()
-            return len(expired)
+            return removed
 
     def resume(self) -> None:
         with self._runner.database.session() as db:
-            for job in db.scalars(select(self.model).where(self.model.status.in_(BUSY))):
-                self._enqueue(job)
+            waiting = select(self.model.id, self.model.revision).where(self.model.status.in_(BUSY))
+            for job_id, revision in db.execute(waiting):
+                self._runner.queue.put(Ticket(self.kind, job_id, revision))
 
-    def _remove(self, db: Session, job: J) -> None:
-        self.files.delete(job.id)
-        db.delete(job)
+    def _remove_where(self, db: Session, *conditions: ColumnElement[bool]) -> int:
+        """Looks at ids only, so that one unreadable row can never stop other people's data from being deleted."""
+        ids = db.scalars(select(self.model.id).where(*conditions)).all()
+        for job_id in ids:
+            self.files.delete(job_id)
+            db.execute(delete(self.model).where(self.model.id == job_id))
+        return len(ids)

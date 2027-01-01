@@ -6,6 +6,8 @@ from sqlalchemy import DateTime, Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
+from .crypto import TextCipher
+
 
 class Base(DeclarativeBase):
     pass
@@ -26,7 +28,8 @@ def now() -> datetime:
 
 
 class Database:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, texts: TextCipher | None = None) -> None:
+        """``texts`` opens the encrypted columns. Leave it out where none are used."""
         sqlite = url.startswith("sqlite")
         self.engine: Engine = create_engine(
             url,
@@ -34,12 +37,14 @@ class Database:
             hide_parameters=True,  # errors must not repeat what a user typed
             connect_args={"check_same_thread": False, "timeout": 15} if sqlite else {},
         )
+        self.engine.dialect.text_cipher = texts
         if sqlite:
 
             @event.listens_for(self.engine, "connect")
             def _prepare(connection, _):  # noqa: ANN001, ANN202
                 connection.execute("PRAGMA foreign_keys=ON")
                 connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA secure_delete=ON")  # deleted data is overwritten, not just hidden
 
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
