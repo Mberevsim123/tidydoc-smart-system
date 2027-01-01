@@ -2,7 +2,7 @@
 
 Upload a scattered document, say in plain words how it should look, and download it formatted.
 
-Being built: **Clean my data** (reading files and scoring their quality work; there is no screen for it yet) and **Write a
+Being built: **Clean my data** (reading, scoring and cleaning work; there is no screen for it yet) and **Write a
 letter**.
 
 > Times New Roman 12, double spacing, justified, chapter titles bold and centred, number the pages at the

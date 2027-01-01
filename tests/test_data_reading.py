@@ -11,7 +11,7 @@ from app.data.engine.kinds import KINDS, EmailKind, Kind, PhoneKind
 from app.data.engine.reader import EMPTY_ROW, TITLE_ROW, list_sheets, read_table
 from app.data.engine.schema import detect_schema
 from app.data.engine.table import MAX_COLUMNS, UnreadableTable
-from app.data.engine.values import is_empty, is_shorthand, read_amount, read_date, squeeze
+from app.data.engine.values import is_empty, read_amount, read_date, read_shorthand, squeeze
 from app.data.validation import check_data_upload
 
 from .messy import csv_bytes, customers, rezip, workbook
@@ -229,7 +229,12 @@ def test_unclear_amounts_are_not_guessed(text):
 
 
 def test_shorthand_is_noticed():
-    assert all(is_shorthand(t) for t in ("5k", "₦2.5m", "3 million")) and not is_shorthand("5000")
+    assert [read_shorthand(t) for t in ("5k", "₦2.5m", "3 million", "5000")] == [
+        5000,
+        2_500_000,
+        3_000_000,
+        None,
+    ]
 
 
 @pytest.mark.parametrize(("text", "day", "month"), [
@@ -287,7 +292,7 @@ def test_numbers_that_cannot_exist_are_invalid(phone):
 def test_kinds_of_a_customer_list():
     rows = list(customers(300))
     schema = detect_schema(read_table(workbook(*rows), ".xlsx"))
-    assert [c.kind for c in schema.columns] == [Kind.IDENTIFIER, Kind.TEXT, Kind.PHONE, Kind.EMAIL, Kind.CATEGORY,
+    assert [c.kind for c in schema.columns] == [Kind.IDENTIFIER, Kind.TEXT, Kind.PHONE, Kind.EMAIL, Kind.STATE,
                                                 Kind.DATE, Kind.MONEY]  # fmt: skip
     assert [c.name for c in schema.columns if c.unique] == ["Customer ID"]
 

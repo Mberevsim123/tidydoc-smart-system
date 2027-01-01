@@ -86,6 +86,30 @@ any fault by a gap can only lower the score. `test_random_deletions_never_raise_
 *Example* (`test_a_small_table_by_hand`): 5 rows and 4 columns with 2 missing, 2 invalid and 2 inconsistent cells and 1
 repeated row give 90, 90, 90 and 80. Overall: 0.35 x 90 + 0.30 x 90 + 0.20 x 90 + 0.15 x 80 = 88.5.
 
+### How a table is cleaned
+
+`CleaningSession` works on a copy. It runs every check in `GENERAL_CHECKS`, makes the certain fixes, and repeats until no
+certain fix is left. What remains is either a suggestion or unknown. Each check is one class with one method, `find`.
+
+| Found | Certain: fixed and logged | Suggested: waits for the user | Unknown: flagged, value kept |
+|---|---|---|---|
+| Text | Extra spaces, invisible characters | Broken letters, names in capitals | Damaged text and Excel errors |
+| Empty words | `N/A`, `nil` in most columns | `None` in text; `-` and `nil` among numbers (could be zero) | Missing values |
+| Categories, states | Capitals, known spellings of a state | A rare spelling close to a frequent one | Not a Nigerian state |
+| Phones | One way of writing; first zero, if most of the column has it | First zero otherwise; `8.031234567E+09` | Digits gone, incomplete |
+| Dates | Mixed styles become 2026-04-03, if the order is settled | Order not settled, two-digit years, Excel day numbers | Impossible, or both orders in one column |
+| Amounts | Mixed styles become plain numbers, naira only | `5k` | Not a clear amount, far from the rest |
+| Rows | Exact copy including its own unique number, in a table without money | Other copies, look-alike people, totals | One number on different rows |
+
+- **Saying no is remembered** together with the value. The suggestion returns only if the value changes.
+- **Undo** puts back the old values of one group. Later changes to the same cells were built on them and go too. The same
+  check does not change those cells again.
+- **Reconciliation** after every run replays the log on the original and compares every cell. Rows in must equal rows out
+  plus removed rows, and no amount or row with an amount may change without approval. Otherwise `DoesNotBalance` stops the
+  job. Its message names no values.
+- **Look-alikes** are compared only inside small groups: same contact; or same start of the name and same first or last part
+  of the phone number.
+
 ### How a job survives
 
 1. The request writes the job to the database, then puts a ticket (kind, id, revision) in the queue.
@@ -183,6 +207,11 @@ rate-limited.
 - Run `rotate-keys` at a quiet moment: a correction saved in the same instant could be replaced by the previous result.
 - Data files: up to 200,000 rows, 200 columns and 4 million cells. Old `.xls` files are refused.
 - A mostly empty file can still score above 60, because empty cells are not also invalid. Completeness shows the problem.
+- Cleaning 50,000 messy rows took 33 seconds and 148 MB on the development Mac, after reading. Every "Check again" takes a
+  similar time, so it belongs in the worker.
+- A file exported twice, so that every row is there twice, gets suggestions, not automatic removal: its numbers are then no
+  longer unique.
+- Near-duplicate people are found only if the table has a name column and a phone or email column.
 - The kind of a column is informed guesswork from its name and values.
 - Not supported: PDF and old .doc uploads, columns, watermarks, automatic heading numbers.
 
@@ -212,3 +241,4 @@ rate-limited.
 | 2 | AES-256-GCM for files, names and reports; master key commands; fingerprints | After the upgrade, SQLite's side file still held the old readable names; one damaged row would have blocked the clean-up of everybody's files |
 | 3 | Redis limits, queue and cache; separate worker; jobs claimed in the database | RQ stores pickles by default; a worker stopped by its time limit would have left LibreOffice running; the search for private data in Redis first missed RQ's compressed entries |
 | 4 | Data reader, column types, Data quality score | "marketing 2026" was read as a date in March; a shortcut for phone numbers accepted ranges that do not exist (0900, 0918); cells with only an invisible character did not count as empty |
+| 5 | Cleaning checks, suggestions, change log, undo, reconciliation | "O'BRIEN" became "O'brien"; a phone slip in the last four digits was missed; the last pass was done twice (50,000 rows: 47 s, now 33 s) |

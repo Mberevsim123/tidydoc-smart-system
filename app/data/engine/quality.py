@@ -23,9 +23,10 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from .comparing import comparable
 from .kinds import each
 from .schema import Schema, kind_of
-from .values import is_empty, squeeze
+from .values import is_empty
 
 WEIGHTS = {"completeness": 0.35, "validity": 0.30, "consistency": 0.20, "uniqueness": 0.15}
 
@@ -101,7 +102,7 @@ def _repeated(frame: pd.DataFrame, schema: Schema) -> pd.Series:
     """Rows that say the same as an earlier row, or use its unique number again."""
     if frame.empty or not schema.columns:
         return pd.Series(False, index=frame.index)
-    tidy = frame.apply(lambda column: each(column, lambda v: "" if is_empty(v) else squeeze(v).casefold()))
+    tidy = comparable(frame)
     repeated = tidy.duplicated() & (tidy != "").any(axis=1)
     for profile in schema.columns:
         if profile.unique:

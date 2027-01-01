@@ -8,8 +8,9 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from .kinds import KINDS, Kind, each
+from .reference import state_of
 from .table import Column, Table
-from .values import is_empty, is_shorthand, read_amount, read_date, squeeze
+from .values import is_empty, read_amount, read_date, read_shorthand, squeeze
 
 ENOUGH = 0.6  # this share of the values must fit before a column is called a date, a number and so on
 SAMPLE = 20_000
@@ -41,6 +42,7 @@ EMAIL = _hint("e-?mails?")
 DATE = _hint("dates?", "dob", "day", "birthday", "born", "joined", "started?", "ended?", "expiry", "due")
 MONEY = _hint("amounts?", "price", "cost", "salary", "pay", "wages?", "balance", "debit", "credit", "total", "fees?",
               "paid", "naira", "allowance", "tax", "pension", "deductions?", "bonus", "gross", "net", "income")  # fmt: skip
+STATE = _hint("states?")
 IDENTIFIER = _hint("id", "ids", "code", "sku", "ref", "reference", "reg", "matric", "serial", "account", "acct", "bvn",
                    "nin", "passport", "barcode", "no", "number", "s/n")  # fmt: skip
 NAMES_ONE_ROW = _hint("id", "sku", "ref", "reference", "reg(?:istration)? ?(?:no|number)?", "matric ?(?:no|number)?",
@@ -92,7 +94,7 @@ def _kind(name: str, values: pd.Series) -> Kind:
     if share(is_date) >= ENOUGH:
         return Kind.DATE
     money_name = bool(MONEY.search(name))
-    numeric = share(lambda v: read_amount(v) is not None or is_shorthand(v))
+    numeric = share(lambda v: read_amount(v) is not None or read_shorthand(v) is not None)
     if numeric >= ENOUGH and (money_name or share(lambda v: bool((a := read_amount(v)) and a.sign)) >= 0.3):
         return Kind.MONEY
     if share(lambda v: _ID_SHAPE.fullmatch(squeeze(v))) >= ENOUGH and (
@@ -101,6 +103,8 @@ def _kind(name: str, values: pd.Series) -> Kind:
         return Kind.IDENTIFIER
     if numeric >= ENOUGH:
         return Kind.IDENTIFIER if IDENTIFIER.search(name) else Kind.NUMBER
+    if STATE.search(name) and share(state_of) >= 0.5:
+        return Kind.STATE
     different = each(values, lambda v: squeeze(v).casefold()).nunique()
     if len(values) >= 8 and different <= min(60, len(values) / 2):
         return Kind.CATEGORY
