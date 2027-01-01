@@ -30,6 +30,9 @@ app/
   data/        the data cleaning feature   validation.py, service.py, router.py, presenting.py (what screens show)
     engine/      reader > schema > session (checks/ and profiles/) > quality > writer, training
                  values.py reads single values, kinds.py knows each type of column
+  letters/     the letter feature     service.py, router.py, letterheads.py (saved letterheads)
+    engine/      arranger (sorts pasted text) > composer (lays it out), letterhead.py, template.py
+      templates/   one JSON file per type of letter
   accounts/    who you are, what you may do
   core/        settings, database, middleware, rate limits, keys.py, crypto.py, columns.py (encrypted columns)
   web/static/  the interface (no build step)
@@ -160,6 +163,26 @@ Only whole numbers fit into `counts`, so a cell value cannot slip in. Events out
 
 **No cache for summaries.** They are stored with the job in the database, which is as quick as Redis and cannot go stale.
 
+### How a letter is made
+
+1. **Types are data.** Each file in `app/letters/engine/templates` lists the fields of the form and the order of the blocks
+   on the page. The form on the screen is built from the same file. To add a type, add a file: `test_a_new_type_is_only_data`
+   proves that no code is needed. A file whose fields and layout do not match stops the server at the first use.
+2. **Sorting pasted text** (`arranger.py`) uses fixed rules: the greeting divides the text, a date line divides sender and
+   recipient, "Yours ..." near the end starts the close. Only labels such as "Subject:" are dropped. Whatever has no clear
+   place stays in the message, and the user checks the form before anything is made.
+3. **Layout** (`composer.py`). "Dear Sir" gets "Yours faithfully", a named person "Yours sincerely", unless the user
+   writes a close. The sender's address and the close stand in the right half; every one of these choices can be changed.
+4. **Blanks.** A missing required detail becomes its name in square brackets, marked yellow, and is listed above the preview.
+   The date too: the button "Use today's date" is the user's decision.
+5. **Check.** Every word of the form must be in the finished letter, or the job fails.
+
+A **letterhead** is either details and a logo, drawn on the first page, or a Word file of which only the header, footer
+and page settings of the first section are kept. Its text, comments, pictures, author and preview image are removed. Logos are
+written again as new PNG files. Letterheads stay until their owner deletes them or the account; letters expire like
+all files. TidyDoc offers no crests, seals, stamps or signatures, and the user confirms the right to use a letterhead. It
+cannot recognise a crest in an uploaded picture.
+
 ### How a job survives
 
 1. The request writes the job to the database, then puts a ticket (kind, id, revision) in the queue.
@@ -197,6 +220,8 @@ Only whole numbers fit into `counts`, so a cell value cannot slip in. Events out
 | Each file has its own data key, sealed by the master key | Changing the master key rewrites 73 bytes of header per file, not the content | One more step to open a file |
 | One master key per purpose is derived (HKDF) for files and for texts | A key never does two jobs | None worth noting |
 | Encrypted columns name their column, not their row | They read and write like ordinary columns | Somebody who can write to the database could swap two names; files are bound to owner, job and file name |
+| Letter layout is set on each paragraph, not in Word styles | An uploaded letterhead keeps its own styles untouched | Changing all paragraphs later in Word means selecting them |
+| Sorting pasted letters uses rules, not AI | Private, instant, and the user sees and corrects the result | Unusual letters stay in the message field |
 | SQLite by default | Nothing to install | Move to PostgreSQL through `TIDYDOC_DATABASE_URL` (add the `psycopg` driver) when traffic grows |
 
 ## 4. Security
@@ -221,7 +246,8 @@ Only whole numbers fit into `counts`, so a cell value cannot slip in. Events out
 | A changed original | SHA-256 taken on arrival and compared after every run |
 | Private data in the logs | Errors are logged by type and place only; database errors hide their values; unexpected errors never reach the web server's own log |
 | Hostile workbooks | Real unpacked size measured, macros, document types and disguised encodings refused, outside links never loaded, formulas never run, rows, columns and cell length limited |
-| Left-over private files | Deleted after 24 hours, on request, and with the account |
+| Left-over private files | Deleted after 24 hours, on request, and with the account. Letterheads: on request and with the account |
+| Hidden content in letterheads and logos | Word files pass the same checks as documents, and only header and footer are kept; logos are redrawn |
 
 `pip-audit` reports CVE-2026-137940 in Pillow, which has no fixed release yet. It needs the `ImageMath` module, which
 this app never uses: Pillow only reads picture sizes here. Upgrade when a fix is published.
@@ -285,6 +311,9 @@ This is a list of questions for your adviser, not legal advice.
 - Secret numbers are recognised by their column name, or by ten or more digits inside text. A column with a meaningless name
   shows its numbers in full.
 - The kind of a column is informed guesswork from its name and values.
+- Letters: a letterhead that is typed into the page, and not into Word's header, is not recognised; the user is told how to
+  move it. If an uploaded letterhead shows a different header on its first page, longer letters follow that too.
+- A letter that is being written is lost if the page is reloaded. Nothing is stored before "Make my letter".
 - Not supported: PDF and old .doc uploads, columns, watermarks, automatic heading numbers.
 
 ## 6. Growing it
@@ -316,3 +345,4 @@ This is a list of questions for your adviser, not legal advice.
 | 5 | Cleaning checks, suggestions, change log, undo, reconciliation | "O'BRIEN" became "O'brien"; a phone slip in the last four digits was missed; the last pass was done twice (50,000 rows: 47 s, now 33 s) |
 | 6 | Profiles for customers, applicants, bank, staff and products; locked bank data; masking; card rule | Following a long statement in the wrong row order never finished, because the possible balances kept growing; a lenient test hid that `named()` without kinds found nothing |
 | 7 | Data API, review screens, downloads, AI training export, audit trail | "Check again" could finish so fast that nothing seemed to happen; an opened section stayed open for the next file |
+| 8 | Letters: five types as data, sorting of pasted text, letterheads, API and screens | `rotate-keys` did not know the tables of sprint 7, so cleaned files would have stayed on the old key; "Thank you." inside a letter was taken for its close; a single "Enclosed" line could stand alone on the last page; memo values stood in the middle of the page |

@@ -29,7 +29,7 @@
       <ul class="tools">
         <li><a href="#/format"><strong>Format a document</strong><span>Say how it should look. Get Word and PDF.</span></a></li>
         <li><a href="#/clean"><strong>Clean my data</strong><span>Fix an Excel or CSV list. See every change.</span></a></li>
-        <li><div><strong>Write a letter</strong><span>Coming soon.</span></div></li>
+        <li><a href="#/write"><strong>Write a letter</strong><span>Paste your words. Get a proper letter or memo.</span></a></li>
       </ul>
     </section>
 
@@ -127,6 +127,57 @@
       <div class="pending" id="cl-pending" role="region" aria-label="Your decisions" hidden>
         <span id="cl-pending-text" role="status"></span>
         <button type="button" class="primary" id="cl-check">Check again</button>
+      </div>
+    </section>
+
+    <section id="view-write" hidden>
+      <a class="back" href="#/">All tools</a>
+      <div class="hero">
+        <h1>Rough&nbsp;words&nbsp;in. <mark>Proper letter out.</mark></h1>
+        <p>We lay it out. The words stay yours, and anything missing is left as a clearly marked blank.</p>
+      </div>
+      <form id="form-letter" class="sheet" novalidate>
+        <label class="field">What are you writing?<select id="lt-type"></select><small id="lt-about"></small></label>
+        <details class="inner" id="lt-paste">
+          <summary>I already have the text</summary>
+          <label class="field">Paste everything here<textarea id="lt-text" rows="7" maxlength="50000"></textarea></label>
+          <button type="button" class="secondary" id="lt-arrange">Sort it into the form</button>
+          <p class="problem" id="lt-paste-problem" role="alert" hidden></p>
+        </details>
+        <div id="lt-head-row">
+          <label class="field">Letterhead<select id="lt-head"></select></label>
+          <div class="choices">
+            <button type="button" class="secondary" id="lt-head-add">Add a letterhead</button>
+            <button type="button" class="quiet" id="lt-head-delete">Delete this letterhead</button>
+          </div>
+        </div>
+        <div id="lt-fields"></div>
+        <details class="inner">
+          <summary>Change the layout</summary>
+          <div id="lt-look"></div>
+        </details>
+        <p class="problem" id="letter-problem" role="alert" hidden></p>
+        <button class="primary" id="lt-go">Make my letter</button>
+        <p class="privacy">Your letter is encrypted, only you can open it, and it is deleted after 24 hours. It is never sent to an AI service.</p>
+      </form>
+    </section>
+
+    <section id="view-letter" hidden>
+      <a class="back" href="#/write">Write another letter</a>
+      <h1 id="lr-name"></h1>
+      <div id="lr-progress" class="progress" role="status" hidden><span class="lines" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Laying out your letter…</span></div>
+      <p class="problem" id="lr-error" role="alert" hidden></p>
+      <div id="lr-ready" hidden>
+        <div class="bar">
+          <a class="primary" id="lr-docx" download>Download Word</a>
+          <a class="secondary" id="lr-pdf" download>Download PDF</a>
+        </div>
+        <ul class="notes" id="lr-notes"></ul>
+        <div class="pages" id="lr-pages" tabindex="0" aria-label="Preview of your letter"></div>
+      </div>
+      <div class="bar" id="lr-actions" hidden>
+        <a class="secondary button" id="lr-change">Change this letter</a>
+        <button type="button" class="danger" id="lr-delete">Delete this letter now</button>
       </div>
     </section>
 
@@ -229,8 +280,31 @@
       <p class="problem" id="pw-problem" role="alert" hidden></p>
       <button class="secondary">Change password</button>
       <h3>Delete account</h3>
-      <p>This removes your account, files and saved formats for good. Enter your current password above first.</p>
+      <p>This removes your account, files, letterheads and saved formats for good. Enter your current password above first.</p>
       <button type="button" class="danger" id="delete-account">Delete my account</button>
+    </form>
+  </dialog>
+
+  <dialog id="heading" aria-labelledby="heading-title">
+    <form id="form-heading" novalidate>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+      <h2 id="heading-title">Add a letterhead</h2>
+      <label>How would you like to add it?<select id="lh-way"><option value="details">Enter our details</option><option value="word">Upload our Word letterhead</option></select></label>
+      <div id="lh-word" hidden>
+        <label>Word file (.docx)<input type="file" id="lh-file" accept=".docx"><small>We use its header and footer. Other text in the file is left out.</small></label>
+      </div>
+      <div id="lh-details">
+        <label>Name of the organisation<input id="lh-name" maxlength="120" autocomplete="organization"></label>
+        <label>Address<textarea id="lh-address" rows="2" maxlength="400"></textarea></label>
+        <label>Phone<input id="lh-phone" maxlength="120" inputmode="tel" autocomplete="tel"></label>
+        <label>Email<input id="lh-email" maxlength="120" inputmode="email" autocomplete="email"></label>
+        <label>Colour<input type="color" id="lh-colour" value="#0c3b2e"></label>
+        <label>Logo (PNG or JPEG, optional)<input type="file" id="lh-logo" accept="image/png,image/jpeg"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="lh-confirm">I may use this name, logo and letterhead</label>
+      <p class="problem" id="heading-problem" role="alert" hidden></p>
+      <button class="primary">Save letterhead</button>
+      <p class="privacy">It is encrypted and kept until you delete it or your account.</p>
     </form>
   </dialog>
 

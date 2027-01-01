@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import Table, select, type_coerce, update
+from sqlalchemy import Table, select, true, type_coerce, update
 from sqlalchemy.orm import Session
 from sqlalchemy.types import Text
 
@@ -12,7 +12,7 @@ from ..core.columns import EncryptedText
 from ..core.crypto import SealBroken, TextCipher
 from ..core.database import Base
 from ..core.errors import Refused
-from .models import JobRecord
+from .models import FileOwner
 from .storage import FileRef, FileStorage
 
 
@@ -33,7 +33,8 @@ class KeyRotation:
         moved = Moved()
         for table in Base.metadata.sorted_tables:
             self._move_values(table, moved)
-        for model in JobRecord.__subclasses__():
+        owners = {m.class_ for m in Base.registry.mappers if issubclass(m.class_, FileOwner)}
+        for model in sorted(owners, key=lambda m: m.__tablename__):
             self._move_files(model, moved)
         return moved
 
@@ -60,8 +61,11 @@ class KeyRotation:
                 moved.values += done.rowcount
             self._db.commit()
 
-    def _move_files(self, model: type[JobRecord], moved: Moved) -> None:
-        for job_id, owner_id, sealed in self._db.execute(select(model.id, model.user_id, model.sealed)).all():
+    def _move_files(self, model: type[FileOwner], moved: Moved) -> None:
+        sealed_column = getattr(model, "sealed", true())  # only jobs are old enough to have open files
+        for job_id, owner_id, sealed in self._db.execute(
+            select(model.id, model.user_id, sealed_column)
+        ).all():
             for name in self._files.names(job_id):
                 try:
                     moved.files += self._files.reseal(FileRef(owner_id, job_id, name, sealed))

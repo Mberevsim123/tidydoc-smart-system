@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { leaveCleaning, openCleaning } from "./clean.js";
-import { $, MAX_BYTES, count, make, onFile, onSubmit, problem, session, toast } from "./ui.js";
+import { leaveLetter, openLetter, openWriting } from "./letters.js";
+import { $, MAX_BYTES, count, follow, make, onFile, onSubmit, problem, session, showPages, toast } from "./ui.js";
 
 const EXAMPLES = [
   ["Final-year project", "Times New Roman 12, double spacing, justified. Headings bold 14, chapter titles centred in capital letters. 1 inch margins on A4. Number the pages at the bottom with roman numerals for preliminary pages. Add a table of contents. Full borders on tables."],
@@ -185,22 +186,7 @@ async function openDocument(id) {
   show("document");
   $("doc-name").textContent = "";
   for (const part of ["doc-ready", "doc-failed", "form-refine", "doc-progress"]) $(part).hidden = true;
-  for (let wait = 500; visit === state.visit; wait = Math.min(wait * 1.3, 3000)) {
-    let job;
-    try {
-      job = await api.document(id);
-    } catch (error) {
-      if (visit !== state.visit) return;
-      if (error.status === 401) return askToSignIn(() => openDocument(id));
-      if (error.status) return showDocument({ name: "Document", status: "failed", error: error.message, missing: true });
-    }
-    if (visit !== state.visit) return;
-    if (job) {
-      showDocument(job);
-      if (["ready", "failed"].includes(job.status)) return;
-    }
-    await new Promise((done) => setTimeout(done, wait));
-  }
+  await follow({ get: () => api.document(id), alive: () => visit === state.visit, show: showDocument, again: () => openDocument(id) });
 }
 
 function showDocument(job) {
@@ -220,10 +206,7 @@ function showDocument(job) {
   $("get-pdf").href = `${base}/download/pdf`;
   const { pages, words, headings, tables, fixes, warnings } = job.report;
   $("doc-warnings").replaceChildren(...warnings.map((textContent) => make("li", { textContent })));
-  $("pages").replaceChildren(...Array.from({ length: pages }, (_, index) => make("figure", {},
-    make("img", { loading: "lazy", width: 900, height: 1273, alt: `Page ${index + 1}`, src: `${base}/pages/${index + 1}?r=${job.revision}` }),
-    make("figcaption", { textContent: `Page ${index + 1} of ${pages}` }))));
-  $("pages").scrollLeft = 0;
+  showPages("pages", base, job);
   $("facts").textContent = [
     `${count(pages, "page")}, ${count(words, "word")}, ${count(headings, "heading")}, ${count(tables, "table")}.`,
     "Every word checked against your original.",
@@ -254,9 +237,9 @@ onSubmit("form-naming", "naming-problem", async () => {
 
 async function openFiles() {
   show("files");
-  let documents, cleanings;
+  let documents, cleanings, letters;
   try {
-    [documents, cleanings] = await Promise.all([api.documents(), api.cleanings.list()]);
+    [documents, cleanings, letters] = await Promise.all([api.documents(), api.cleanings.list(), api.letters.list()]);
   } catch (error) {
     if (error.status === 401) return askToSignIn(openFiles);
     return toast(error.message);
@@ -264,6 +247,7 @@ async function openFiles() {
   const entries = [
     ...documents.map((job) => ({ ...job, page: "document", what: "Document", busy: "Formatting", remove: api.remove })),
     ...cleanings.map((job) => ({ ...job, page: "cleaning", what: "Data", busy: "Checking", remove: api.cleanings.remove })),
+    ...letters.map((job) => ({ ...job, page: "letter", what: "Letter", busy: "Laying out", remove: api.letters.remove })),
   ].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const labels = { queued: "Waiting", ready: "Ready", failed: "Needs attention" };
   $("files-empty").hidden = entries.length > 0;
@@ -280,7 +264,7 @@ async function openFiles() {
 
 // ---- moving between views ------------------------------------------------------------------------------
 
-const VIEWS = { home: "TidyDoc", new: "Format a document", document: "Your document", clean: "Clean my data", cleaning: "Your data", files: "My files" };
+const VIEWS = { home: "TidyDoc", new: "Format a document", document: "Your document", clean: "Clean my data", cleaning: "Your data", write: "Write a letter", letter: "Your letter", files: "My files" };
 function show(name) {
   for (const view of Object.keys(VIEWS)) $(`view-${view}`).hidden = view !== name;
   document.title = name === "home" ? VIEWS.home : `${VIEWS[name]} - TidyDoc`;
@@ -291,8 +275,11 @@ function route() {
   const known = /^[0-9a-f]{32}$/.test(id || "");
   state.visit += 1;
   leaveCleaning();
+  leaveLetter();
   if (page === "document" && known) openDocument(id);
   else if (page === "cleaning" && known) { show("cleaning"); openCleaning(id); }
+  else if (page === "letter" && known) { show("letter"); openLetter(id); }
+  else if (page === "write") { show("write"); openWriting(known ? id : null); }
   else if (page === "files" || page === "documents") openFiles();
   else if (page === "format") show("new");
   else if (page === "clean") show("clean");

@@ -1,6 +1,6 @@
 // "Clean my data": upload, review, check again, download.
 import { api } from "./api.js";
-import { $, MAX_BYTES, count, make, onFile, onSubmit, problem, session, toast } from "./ui.js";
+import { $, MAX_BYTES, count, follow, make, onFile, onSubmit, problem, session, toast } from "./ui.js";
 
 const PAGE = 20;
 const MEASURES = [
@@ -47,22 +47,7 @@ export async function openCleaning(id) {
     for (const details of document.querySelectorAll("#view-cleaning details")) details.open = false;
     for (const part of ["cl-ready", "cl-failed", "cl-sheets", "cl-progress"]) $(part).hidden = true;
   }
-  for (let wait = 400; visit === clean.visit; wait = Math.min(wait * 1.3, 3000)) {
-    let job;
-    try {
-      job = await api.cleanings.get(id);
-    } catch (error) {
-      if (visit !== clean.visit) return;
-      if (error.status === 401) return session.askToSignIn(() => openCleaning(id));
-      if (error.status) return show({ id, name: "File", status: "failed", error: error.message, missing: true });
-    }
-    if (visit !== clean.visit) return;
-    if (job) {
-      show(job);
-      if (["ready", "failed"].includes(job.status)) return;
-    }
-    await new Promise((done) => setTimeout(done, wait));
-  }
+  await follow({ get: () => api.cleanings.get(id), alive: () => visit === clean.visit, show: (job) => show({ id, ...job }), again: () => openCleaning(id) });
 }
 
 function show(job) {

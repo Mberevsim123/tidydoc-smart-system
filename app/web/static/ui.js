@@ -54,3 +54,32 @@ export function onFile(input, drop, take) {
     });
   }
 }
+
+/** Asks for a job again and again until it is finished. `alive` turns false when the user has moved on. */
+export async function follow({ get, alive, show, again }) {
+  for (let wait = 500; alive(); wait = Math.min(wait * 1.3, 3000)) {
+    let job;
+    try {
+      job = await get();
+    } catch (error) {
+      if (!alive()) return;
+      if (error.status === 401) return session.askToSignIn(again);
+      if (error.status) return show({ name: "Not found", status: "failed", error: error.message, missing: true });
+    }
+    if (!alive()) return;
+    if (job) {
+      show(job);
+      if (["ready", "failed"].includes(job.status)) return;
+    }
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
+
+/** Pictures of the finished pages, side by side. The address carries the revision, so none is ever out of date. */
+export function showPages(target, base, job) {
+  const pages = job.report.pages;
+  $(target).replaceChildren(...Array.from({ length: pages }, (_, index) => make("figure", {},
+    make("img", { loading: "lazy", width: 900, height: 1273, alt: `Page ${index + 1}`, src: `${base}/pages/${index + 1}?r=${job.revision}` }),
+    make("figcaption", { textContent: `Page ${index + 1} of ${pages}` }))));
+  $(target).scrollLeft = 0;
+}

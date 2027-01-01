@@ -1,6 +1,6 @@
 """Checks a running TidyDoc from the outside:  python scripts/smoke_test.py http://127.0.0.1:8000
 
-Makes a throwaway account, formats a small document, cleans a small list, and deletes the account again.
+Makes a throwaway account, formats a small document, cleans a small list, lays out a letter, and deletes the account again.
 """
 
 import secrets
@@ -40,6 +40,14 @@ def main(address: str) -> None:
             wait_for(site, f"/api/cleanings/{job['id']}")
             cleaned = site.get(f"/api/cleanings/{job['id']}/download/csv").raise_for_status()
             assert '"Amina","08031234567"' in cleaned.text and '"Bola","08051234567"' in cleaned.text
+
+            letter = {
+                "template": "formal",
+                "fields": {"salutation": "Dear Sir,", "body": "Hello.", "name": "Ada"},
+            }
+            job = site.post("/api/letters", json=letter).raise_for_status().json()
+            wait_for(site, f"/api/letters/{job['id']}")
+            assert site.get(f"/api/letters/{job['id']}/download/pdf").content.startswith(b"%PDF")
         finally:
             site.post("/api/auth/delete", json={"password": password}).raise_for_status()
     print("TidyDoc works.")

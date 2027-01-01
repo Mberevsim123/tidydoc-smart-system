@@ -132,6 +132,13 @@ select { font: inherit; display: block; width: 100%; min-height: 44px; margin-to
 .check input { width: 1.25rem; height: 1.25rem; min-height: 0; flex: none; accent-color: var(--pine); }
 .check small { color: var(--soft); }
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); margin-bottom: 1rem; }
+.field textarea, .field input, dialog textarea { margin-top: 0.3rem; font-weight: 400; }
+.field small { display: block; color: var(--soft); font-weight: 400; }
+.field + .beside { margin: -0.6rem 0 1rem; }
+.inner { border: 1px solid var(--line); border-radius: 0.6rem; padding: 0 0.9rem; margin: 0 0 1rem; }
+.inner[open] { padding-bottom: 0.9rem; }
+input[type="color"] { padding: 0.25rem; width: 5rem; display: block; }
+#lr-actions { margin-top: 1.5rem; }
 .stack { display: grid; gap: 0.6rem; }
 
 .part { margin: 2rem 0 0.75rem; }
@@ -157,6 +164,7 @@ dialog { border: 0; border-radius: 0.9rem; padding: 1.5rem; width: min(26rem, ca
 dialog::backdrop { background: #06150fa6; }
 dialog label { display: block; font-weight: 600; margin-bottom: 1rem; }
 dialog input { margin-top: 0.3rem; font-weight: 400; }
+dialog .check { display: flex; }
 dialog small { display: block; color: var(--soft); font-weight: 400; margin-top: 0.3rem; }
 dialog .primary, dialog .secondary, dialog .danger, #sign-switch { width: 100%; }
 .close { float: right; font-size: 1.5rem; line-height: 1; padding: 0; width: 44px; margin: -0.6rem -0.6rem 0 0; }

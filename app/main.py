@@ -29,6 +29,7 @@ from .core.workspace import remove_abandoned_workspaces
 from .data.router import router as cleanings_router
 from .documents.router import router as documents_router
 from .jobs.runner import JobRunner
+from .letters.router import router as letters_router
 
 STATIC = Path(__file__).parent / "web" / "static"
 RECOVER_SECONDS = 15
@@ -59,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.jobs = services.jobs
     app.state.documents = services.documents
     app.state.cleanings = services.cleanings
+    app.state.letters = services.letters
 
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(BodyLimit, limit=settings.max_upload_bytes + 64 * 1024)
@@ -68,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(accounts_router)
     app.include_router(documents_router)
     app.include_router(cleanings_router)
+    app.include_router(letters_router)
 
     @app.get("/healthz", include_in_schema=False)
     def health() -> dict:

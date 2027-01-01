@@ -1,12 +1,13 @@
 # TidyDoc
 
-Two tools that share one account:
+Three tools that share one account:
 
 - **Format a document:** upload a scattered document, say in plain words how it should look, and download it formatted.
 - **Clean my data:** upload an Excel or CSV list. Certain faults are fixed, doubtful ones are suggested, and the rest is
   shown to you. Every change is logged and can be undone, and no value is ever made up.
-
-**Write a letter** is being built.
+- **Write a letter:** fill in a short form, or paste rough text and let TidyDoc sort it. Formal, informal and application
+  letters, memos and letters on your own letterhead, as Word and PDF. Your words are not rewritten, and missing details are
+  left as marked blanks.
 
 Formatting instructions look like this:
 
@@ -45,7 +46,7 @@ macOS 12. Servers use the newer ones in `requirements.txt`.
 ```bash
 cp .env.example .env                 # then set TIDYDOC_REDIS_PASSWORD, for example to the output of: openssl rand -hex 24
 docker compose up --build
-python scripts/smoke_test.py         # formats a document and cleans a list through the running system
+python scripts/smoke_test.py         # tries all three tools on the running system
 ```
 
 This starts three parts: the web server, a worker that does the heavy work, and Redis. Add workers with

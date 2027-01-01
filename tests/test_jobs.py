@@ -271,7 +271,8 @@ def imports_of(package):
     ("spec", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.engine")),
     ("engine", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.accounts")),
     ("data/engine", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.accounts", "app.spec")),
-    ("jobs", ("fastapi", "app.documents", "app.engine", "app.spec", "app.accounts")),
+    ("letters/engine", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.accounts", "app.engine", "app.data")),
+    ("jobs", ("fastapi", "app.letters", "app.documents", "app.engine", "app.spec", "app.accounts")),
     ("core", ("app.jobs", "app.documents", "app.accounts", "app.engine")),
 ])  # fmt: skip
 def test_dependencies_point_one_way(package, forbidden):

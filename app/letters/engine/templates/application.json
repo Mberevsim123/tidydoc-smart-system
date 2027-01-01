@@ -1,0 +1,162 @@
+{
+ "key": "application",
+ "order": 3,
+ "title": "Application letter",
+ "about": "For a job, a place or a grant",
+ "letterhead": "none",
+ "fields": [
+  {
+   "key": "sender_address",
+   "label": "Your address",
+   "lines": 3,
+   "required": true,
+   "hint": "One line for each part, without your name",
+   "default": ""
+  },
+  {
+   "key": "date",
+   "label": "Date",
+   "lines": 1,
+   "required": true,
+   "hint": "Such as 5 March 2027",
+   "default": ""
+  },
+  {
+   "key": "recipient",
+   "label": "Who it goes to, with address",
+   "lines": 4,
+   "required": true,
+   "hint": "The Manager, ABC Limited, 12 Broad Street, Lagos: one line for each part",
+   "default": ""
+  },
+  {
+   "key": "salutation",
+   "label": "Greeting",
+   "lines": 1,
+   "required": true,
+   "hint": "Dear Sir/Madam, or Dear Mr Okafor,",
+   "default": "Dear Sir/Madam,"
+  },
+  {
+   "key": "subject",
+   "label": "Subject",
+   "lines": 1,
+   "required": true,
+   "hint": "Application for the post of Accountant",
+   "default": ""
+  },
+  {
+   "key": "body",
+   "label": "Your message",
+   "lines": 10,
+   "required": true,
+   "hint": "Leave an empty line between paragraphs",
+   "default": ""
+  },
+  {
+   "key": "close",
+   "label": "Closing words",
+   "lines": 1,
+   "required": false,
+   "hint": "Leave empty to match the greeting",
+   "default": ""
+  },
+  {
+   "key": "name",
+   "label": "Your name",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "contact",
+   "label": "Your phone and email",
+   "lines": 2,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "enclosures",
+   "label": "Enclosed with the letter",
+   "lines": 2,
+   "required": false,
+   "hint": "",
+   "default": ""
+  }
+ ],
+ "layout": [
+  {
+   "kind": "text",
+   "field": "sender_address",
+   "side": "sender",
+   "unless_letterhead": true,
+   "gap": 10
+  },
+  {
+   "kind": "text",
+   "field": "date",
+   "side": "sender",
+   "gap": 14
+  },
+  {
+   "kind": "text",
+   "field": "recipient",
+   "gap": 14
+  },
+  {
+   "kind": "text",
+   "field": "salutation",
+   "gap": 10
+  },
+  {
+   "kind": "text",
+   "field": "subject",
+   "look": "subject",
+   "gap": 10
+  },
+  {
+   "kind": "body"
+  },
+  {
+   "kind": "text",
+   "field": "close",
+   "side": "close",
+   "gap": 0
+  },
+  {
+   "kind": "signature",
+   "side": "close"
+  },
+  {
+   "kind": "text",
+   "field": "name",
+   "side": "close",
+   "bold": true,
+   "gap": 0
+  },
+  {
+   "kind": "text",
+   "field": "contact",
+   "side": "close",
+   "gap": 12
+  },
+  {
+   "kind": "text",
+   "field": "enclosures",
+   "label": "Enclosed:",
+   "gap": 6
+  }
+ ],
+ "look": {
+  "font": "Times New Roman",
+  "size": 12,
+  "spacing": 1.15,
+  "sender_side": "right",
+  "close_side": "right",
+  "subject_align": "center",
+  "subject_capitals": true,
+  "paragraphs": "block"
+ }
+}

@@ -12,7 +12,9 @@ import sys
 
 from sqlalchemy import select
 
-import app.documents.models  # noqa: F401 - rotate-keys must know every table
+import app.data.models
+import app.documents.models
+import app.letters.models  # noqa: F401 - rotate-keys must know every table
 
 from .accounts.models import User, UserRole
 from .accounts.service import MIN_PASSWORD, AccountService

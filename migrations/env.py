@@ -5,7 +5,8 @@ from alembic import context
 import app.accounts.models
 import app.core.audit
 import app.data.models
-import app.documents.models  # noqa: F401 - registers the tables
+import app.documents.models
+import app.letters.models  # noqa: F401 - registers the tables
 from app.core.config import get_settings
 from app.core.database import Base, Database
 

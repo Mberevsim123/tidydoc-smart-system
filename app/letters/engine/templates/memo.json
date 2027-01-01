@@ -1,0 +1,133 @@
+{
+ "key": "memo",
+ "order": 4,
+ "title": "Office memo",
+ "about": "Inside your organisation",
+ "letterhead": "optional",
+ "fields": [
+  {
+   "key": "to",
+   "label": "To",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "from",
+   "label": "From",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "date",
+   "label": "Date",
+   "lines": 1,
+   "required": true,
+   "hint": "Such as 5 March 2027",
+   "default": ""
+  },
+  {
+   "key": "reference",
+   "label": "Reference",
+   "lines": 1,
+   "required": false,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "copies",
+   "label": "Copies to",
+   "lines": 1,
+   "required": false,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "subject",
+   "label": "Subject",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "body",
+   "label": "Your message",
+   "lines": 10,
+   "required": true,
+   "hint": "Leave an empty line between paragraphs",
+   "default": ""
+  },
+  {
+   "key": "name",
+   "label": "Signed by",
+   "lines": 1,
+   "required": false,
+   "hint": "",
+   "default": ""
+  }
+ ],
+ "layout": [
+  {
+   "kind": "heading",
+   "words": "INTERNAL MEMORANDUM"
+  },
+  {
+   "kind": "table",
+   "rows": [
+    [
+     "To:",
+     "to"
+    ],
+    [
+     "From:",
+     "from"
+    ],
+    [
+     "Date:",
+     "date"
+    ],
+    [
+     "Ref:",
+     "reference"
+    ],
+    [
+     "Copies to:",
+     "copies"
+    ],
+    [
+     "Subject:",
+     "subject"
+    ]
+   ]
+  },
+  {
+   "kind": "body"
+  },
+  {
+   "kind": "signature",
+   "side": "close",
+   "only_with": "name"
+  },
+  {
+   "kind": "text",
+   "field": "name",
+   "side": "close",
+   "bold": true,
+   "gap": 0
+  }
+ ],
+ "look": {
+  "font": "Arial",
+  "size": 11,
+  "spacing": 1.15,
+  "sender_side": "right",
+  "close_side": "left",
+  "subject_align": "center",
+  "subject_capitals": true,
+  "paragraphs": "block"
+ }
+}

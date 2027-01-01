@@ -24,6 +24,7 @@ from .jobs.redis_queue import RedisQueue
 from .jobs.runner import JobRunner
 from .jobs.service import JobLimits
 from .jobs.storage import FileStorage
+from .letters.service import LetterService
 from .spec.assisted import AssistedInterpreter
 from .spec.interpreter import Interpreter, RuleInterpreter
 
@@ -36,6 +37,7 @@ class Services:
     jobs: JobRunner
     documents: DocumentService
     cleanings: CleaningService
+    letters: LetterService
     rules: RuleInterpreter
 
 
@@ -61,7 +63,11 @@ def assemble(settings: Settings) -> Services:
     cleanings = CleaningService(
         jobs, JobLimits(keep_hours=settings.keep_files_hours, daily=settings.daily_cleanings)
     )
-    return Services(database, redis, limiter, jobs, documents, cleanings, rules)
+    letters = LetterService(
+        jobs, JobLimits(keep_hours=settings.keep_files_hours, daily=settings.daily_letters),
+        Renderer(settings.render_timeout),
+    )  # fmt: skip
+    return Services(database, redis, limiter, jobs, documents, cleanings, letters, rules)
 
 
 def _interpreter(settings: Settings, rules: RuleInterpreter, cache: Cache, secret: bytes) -> Interpreter:

@@ -1,0 +1,188 @@
+{
+ "key": "letterhead",
+ "order": 5,
+ "title": "Letter on our letterhead",
+ "about": "From your organisation",
+ "letterhead": "required",
+ "fields": [
+  {
+   "key": "our_ref",
+   "label": "Our reference",
+   "lines": 1,
+   "required": false,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "your_ref",
+   "label": "Your reference",
+   "lines": 1,
+   "required": false,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "date",
+   "label": "Date",
+   "lines": 1,
+   "required": true,
+   "hint": "Such as 5 March 2027",
+   "default": ""
+  },
+  {
+   "key": "recipient",
+   "label": "Who it goes to, with address",
+   "lines": 4,
+   "required": true,
+   "hint": "The Manager, ABC Limited, 12 Broad Street, Lagos: one line for each part",
+   "default": ""
+  },
+  {
+   "key": "salutation",
+   "label": "Greeting",
+   "lines": 1,
+   "required": true,
+   "hint": "Dear Sir/Madam, or Dear Mr Okafor,",
+   "default": "Dear Sir/Madam,"
+  },
+  {
+   "key": "subject",
+   "label": "Subject",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "body",
+   "label": "Your message",
+   "lines": 10,
+   "required": true,
+   "hint": "Leave an empty line between paragraphs",
+   "default": ""
+  },
+  {
+   "key": "close",
+   "label": "Closing words",
+   "lines": 1,
+   "required": false,
+   "hint": "Leave empty to match the greeting",
+   "default": ""
+  },
+  {
+   "key": "name",
+   "label": "Name of the person who signs",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "position",
+   "label": "Position of the person who signs",
+   "lines": 1,
+   "required": true,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "copies",
+   "label": "Copies to",
+   "lines": 2,
+   "required": false,
+   "hint": "",
+   "default": ""
+  },
+  {
+   "key": "enclosures",
+   "label": "Enclosed with the letter",
+   "lines": 2,
+   "required": false,
+   "hint": "",
+   "default": ""
+  }
+ ],
+ "layout": [
+  {
+   "kind": "text",
+   "field": "our_ref",
+   "label": "Our ref:",
+   "gap": 0
+  },
+  {
+   "kind": "text",
+   "field": "your_ref",
+   "label": "Your ref:",
+   "gap": 8
+  },
+  {
+   "kind": "text",
+   "field": "date",
+   "gap": 14
+  },
+  {
+   "kind": "text",
+   "field": "recipient",
+   "gap": 14
+  },
+  {
+   "kind": "text",
+   "field": "salutation",
+   "gap": 10
+  },
+  {
+   "kind": "text",
+   "field": "subject",
+   "look": "subject",
+   "gap": 10
+  },
+  {
+   "kind": "body"
+  },
+  {
+   "kind": "text",
+   "field": "close",
+   "side": "close",
+   "gap": 0
+  },
+  {
+   "kind": "signature",
+   "side": "close"
+  },
+  {
+   "kind": "text",
+   "field": "name",
+   "side": "close",
+   "bold": true,
+   "gap": 0
+  },
+  {
+   "kind": "text",
+   "field": "position",
+   "side": "close",
+   "gap": 12
+  },
+  {
+   "kind": "text",
+   "field": "copies",
+   "label": "Copies to:",
+   "gap": 6
+  },
+  {
+   "kind": "text",
+   "field": "enclosures",
+   "label": "Enclosed:",
+   "gap": 6
+  }
+ ],
+ "look": {
+  "font": "Calibri",
+  "size": 11,
+  "spacing": 1.15,
+  "sender_side": "left",
+  "close_side": "left",
+  "subject_align": "left",
+  "subject_capitals": true,
+  "paragraphs": "block"
+ }
+}

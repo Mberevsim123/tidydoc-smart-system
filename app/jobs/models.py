@@ -19,7 +19,11 @@ class Status(StrEnum):
 BUSY = (Status.QUEUED, Status.WORKING)
 
 
-class JobRecord(Base):
+class FileOwner:
+    """Marks every table whose rows have a folder of encrypted files, so that changing the master key finds them all."""
+
+
+class JobRecord(FileOwner, Base):
     """The columns every feature's job table has. Each feature adds its own table and its own columns."""
 
     __abstract__ = True

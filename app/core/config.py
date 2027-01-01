@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(20, ge=1, le=100)
     daily_documents: int = Field(30, ge=1)
     daily_cleanings: int = Field(30, ge=1)
+    daily_letters: int = Field(50, ge=1)
     keep_files_hours: int = Field(24, ge=1)
     keep_audit_days: int = Field(365, ge=1)  # who did what: ids and counts only
     workers: int = Field(2, ge=1, le=16)  # only without Redis; otherwise start more worker processes
@@ -44,6 +45,8 @@ class Settings(BaseSettings):
     cleanings_per_hour_address: int = Field(300, ge=1)
     checks_per_hour: int = Field(120, ge=1)  # "Check again"
     checks_per_hour_address: int = Field(600, ge=1)
+    letters_per_hour: int = Field(60, ge=1)
+    letters_per_hour_address: int = Field(300, ge=1)
     downloads_per_hour: int = Field(300, ge=1)
     downloads_per_hour_address: int = Field(1500, ge=1)
 
