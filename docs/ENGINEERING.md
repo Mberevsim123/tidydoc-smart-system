@@ -27,8 +27,9 @@ app/
   jobs/        the life of any job     service.py (accept, hand over, expire), runner.py (background work),
                shared by all features  queue.py, redis_queue.py, storage.py, models.py, rotation.py
   documents/   the formatting feature  validation.py, service.py, router.py
-  data/        the data cleaning feature   validation.py (is this upload safe?)
-    engine/      reader > schema > quality; values.py reads single values, kinds.py knows each type of column
+  data/        the data cleaning feature   validation.py, service.py, router.py, presenting.py (what screens show)
+    engine/      reader > schema > session (checks/ and profiles/) > quality > writer, training
+                 values.py reads single values, kinds.py knows each type of column
   accounts/    who you are, what you may do
   core/        settings, database, middleware, rate limits, keys.py, crypto.py, columns.py (encrypted columns)
   web/static/  the interface (no build step)
@@ -134,6 +135,31 @@ judged with deleted values put back, so deleting a value cannot hide the fault.
 `privacy.shown` is the only way a value may reach a screen: account, card, BVN and NIN numbers keep their last four digits,
 and so do long numbers inside text. `privacy.refuse_card_secrets` must run before a file is stored.
 
+### From upload to download
+
+1. The request checks the file, encrypts it and queues a job. No table is ever read inside a web request.
+2. The worker reads the file, and keeps the table as `table.json`, so that later runs need not read the workbook again.
+3. It restores the session from `state.json`, applies the decisions, runs all checks, reconciles, and writes the results.
+   `state.json` names the revision it belongs to, so a run repeated after a crash does not apply the decisions twice.
+4. The summary (encrypted, in the database) fills the screen. Single places are read from `items.json`, 20 at a time.
+   Both are masked before they are stored.
+
+Decisions stay in the browser until "Check again" sends them together with the revision they were made on. If the file
+changed meanwhile, the answer is 409. What was said about single rows counts before what was said about their group.
+
+**Exports.** In Excel files every text cell is stored as text, so nothing can run. In CSV files a cell that starts with
+`=`, `+`, `-` or `@` gets an apostrophe, unless it is a number or a +234 phone number. Numbers and dates become real ones in
+Excel where nothing is lost (at most 15 digits). Characters that Excel cannot store become a replacement mark there.
+
+**Cards with security codes.** The check needs the whole table, so it runs in the worker: the encrypted upload exists for
+the seconds until then, and is then deleted without having been shown to anyone. All sheets are checked, hidden ones too.
+
+**Audit trail.** `audit_events` records uploaded, ready, failed, decided, downloaded and deleted, for documents and data.
+Only whole numbers fit into `counts`, so a cell value cannot slip in. Events outlive the account and are removed after
+`TIDYDOC_KEEP_AUDIT_DAYS`.
+
+**No cache for summaries.** They are stored with the job in the database, which is as quick as Redis and cannot go stale.
+
 ### How a job survives
 
 1. The request writes the job to the database, then puts a ticket (kind, id, revision) in the queue.
@@ -205,6 +231,22 @@ Not included yet: email verification and self-service password reset (both need 
 network-isolated sandbox for LibreOffice. Sign-up reveals whether an email is already registered; this is
 rate-limited.
 
+### To check under the Nigeria Data Protection Act before launch
+
+This is a list of questions for your adviser, not legal advice.
+
+- Which lawful basis applies to your users' accounts, and to the customer data that they upload? For uploads you are probably
+  a processor: do you need an agreement with each business?
+- Must you register with the Nigeria Data Protection Commission, or appoint a data protection officer?
+- Is an impact assessment needed, since files can hold BVN, NIN, salary and health data?
+- Where are the server and its backups? Which rules apply if they are outside Nigeria?
+- Does the privacy notice name the purpose, how long data is kept (24 hours; audit events 365 days), people's rights and a
+  contact? The short notice on the upload page is only a start.
+- Who tells the Commission and the people concerned about a breach, and within what time?
+- How do you answer a request to see or delete data? Deleting an account removes files at once; audit events keep ids only.
+- If the optional AI reading of instructions is switched on: it sends formatting instructions to that provider. Uploaded
+  data is never sent.
+
 ## 5. Known limits
 
 - Output was checked in LibreOffice and against Word's file schema, not in Microsoft Word itself.
@@ -231,8 +273,10 @@ rate-limited.
 - Run `rotate-keys` at a quiet moment: a correction saved in the same instant could be replaced by the previous result.
 - Data files: up to 200,000 rows, 200 columns and 4 million cells. Old `.xls` files are refused.
 - A mostly empty file can still score above 60, because empty cells are not also invalid. Completeness shows the problem.
-- Cleaning 50,000 messy rows took 33 seconds and 148 MB on the development Mac, after reading. Every "Check again" takes a
-  similar time, so it belongs in the worker.
+- 50,000 messy rows as CSV took 69 seconds from upload to finished files on the development Mac. Every "Check again" takes a
+  similar time.
+- Decisions not yet sent are lost if the page is closed. The browser warns first.
+- Tested in Chrome only, not yet in Safari or Firefox, nor with a screen reader.
 - A file exported twice, so that every row is there twice, gets suggestions, not automatic removal: its numbers are then no
   longer unique.
 - Near-duplicate people are found only if the table has a name column and a phone or email column.
@@ -271,3 +315,4 @@ rate-limited.
 | 4 | Data reader, column types, Data quality score | "marketing 2026" was read as a date in March; a shortcut for phone numbers accepted ranges that do not exist (0900, 0918); cells with only an invisible character did not count as empty |
 | 5 | Cleaning checks, suggestions, change log, undo, reconciliation | "O'BRIEN" became "O'brien"; a phone slip in the last four digits was missed; the last pass was done twice (50,000 rows: 47 s, now 33 s) |
 | 6 | Profiles for customers, applicants, bank, staff and products; locked bank data; masking; card rule | Following a long statement in the wrong row order never finished, because the possible balances kept growing; a lenient test hid that `named()` without kinds found nothing |
+| 7 | Data API, review screens, downloads, AI training export, audit trail | "Check again" could finish so fast that nothing seemed to happen; an opened section stayed open for the next file |

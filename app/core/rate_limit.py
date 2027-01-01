@@ -110,6 +110,8 @@ class RequestLimits:
         self._limits = {
             "upload": (settings.uploads_per_hour, settings.uploads_per_hour_address),
             "correction": (settings.corrections_per_hour, settings.corrections_per_hour_address),
+            "cleaning": (settings.cleanings_per_hour, settings.cleanings_per_hour_address),
+            "check": (settings.checks_per_hour, settings.checks_per_hour_address),
             "download": (settings.downloads_per_hour, settings.downloads_per_hour_address),
         }
 

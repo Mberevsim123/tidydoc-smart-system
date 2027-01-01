@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Upload a scattered document, say how it should look, and download it ready.">
+  <meta name="description" content="Turn scattered documents and messy data into clean files.">
   <meta name="theme-color" content="#0c3b2e">
   <title>TidyDoc</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
@@ -15,13 +15,123 @@
   <header class="top">
     <a class="brand" href="#/"><img src="/static/icon.svg" alt="" width="28" height="28">TidyDoc</a>
     <nav aria-label="Main">
-      <a href="#/documents" id="nav-documents" hidden>My documents</a>
+      <a href="#/files" id="nav-files" hidden>My files</a>
       <button type="button" class="quiet" id="nav-account">Sign in</button>
     </nav>
   </header>
 
   <main id="main" tabindex="-1">
-    <section id="view-new">
+    <section id="view-home">
+      <div class="hero">
+        <h1>Messy&nbsp;file&nbsp;in. <mark>Clean file out.</mark></h1>
+        <p>Upload, press one button, and see exactly what changed.</p>
+      </div>
+      <ul class="tools">
+        <li><a href="#/format"><strong>Format a document</strong><span>Say how it should look. Get Word and PDF.</span></a></li>
+        <li><a href="#/clean"><strong>Clean my data</strong><span>Fix an Excel or CSV list. See every change.</span></a></li>
+        <li><div><strong>Write a letter</strong><span>Coming soon.</span></div></li>
+      </ul>
+    </section>
+
+    <section id="view-clean" hidden>
+      <a class="back" href="#/">All tools</a>
+      <div class="hero">
+        <h1>Messy&nbsp;list&nbsp;in. <mark>Clean data out.</mark></h1>
+        <p>We fix what is certain, ask you about the rest, and never make up a value.</p>
+      </div>
+      <form id="form-clean" class="sheet" novalidate>
+        <fieldset>
+          <legend>Your data</legend>
+          <label class="drop" id="clean-drop">
+            <input type="file" id="clean-file" accept=".xlsx,.csv">
+            <strong id="clean-file-name">Choose an Excel or CSV file</strong>
+            <span id="clean-file-note">.xlsx or .csv, up to 20 MB</span>
+          </label>
+        </fieldset>
+        <p class="problem" id="clean-problem" role="alert" hidden></p>
+        <button class="primary">Clean my data</button>
+        <p class="privacy">Your file is encrypted, only you can open it, and it is deleted after 24 hours. It is never sent to an AI service. Only upload personal data that you are allowed to use.</p>
+      </form>
+    </section>
+
+    <section id="view-cleaning" hidden>
+      <a class="back" href="#/clean">Clean another file</a>
+      <h1 id="cl-name"></h1>
+      <div id="cl-progress" class="progress" role="status" hidden><span class="lines" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="cl-progress-text"></span></div>
+      <div id="cl-failed" class="sheet" hidden>
+        <p class="problem" id="cl-error" role="alert"></p>
+        <button type="button" class="primary" id="cl-retry">Try again</button>
+      </div>
+      <div id="cl-sheets" class="sheet" hidden>
+        <h2>Which sheet should we clean?</h2>
+        <div class="stack" id="cl-sheet-list"></div>
+      </div>
+      <div id="cl-ready" hidden>
+        <div class="sheet score">
+          <h2>Data quality</h2>
+          <p class="numbers"><span><small>Before</small><b id="cl-before"></b></span><span aria-hidden="true">→</span><span><small>Now</small><b id="cl-after"></b></span></p>
+          <p id="cl-state" role="status"></p>
+          <ul id="cl-measures"></ul>
+          <p class="facts">This measures whether your data is complete, valid, consistent and unique. It cannot tell whether each fact is true.</p>
+        </div>
+        <div class="bar">
+          <a class="primary" data-download="xlsx" download>Download Excel</a>
+          <a class="secondary" data-download="csv" download>Download CSV</a>
+        </div>
+        <p class="links"><a data-download="changes" download>Change log</a><a data-download="open" download>List of open problems</a></p>
+        <ul class="notes" id="cl-notes"></ul>
+
+        <details class="sheet">
+          <summary>How we read your file</summary>
+          <label class="field">Kind of data<select id="cl-profile"></select></label>
+          <p class="facts" id="cl-bank" hidden>Bank data is protected: amounts, balances and account numbers are checked but never changed, and no row is removed.</p>
+          <label class="field" id="cl-sheet-row">Sheet<select id="cl-sheet"></select></label>
+          <label class="check"><input type="checkbox" id="cl-header">The first row holds the column names</label>
+          <h3>Columns that may be empty</h3>
+          <p class="facts">Gaps in these columns do not lower the score.</p>
+          <div class="checks" id="cl-optional"></div>
+          <button type="button" class="secondary" id="cl-save-optional">Save and check again</button>
+        </details>
+
+        <h2 class="part">For you to decide <span id="cl-suggested-count"></span></h2>
+        <p class="empty" id="cl-suggested-empty">No suggestions are waiting.</p>
+        <ul class="cards" id="cl-suggested"></ul>
+
+        <h2 class="part">Only you can supply <span id="cl-unknown-count"></span></h2>
+        <p class="empty" id="cl-unknown-empty">Nothing is open here.</p>
+        <ul class="cards" id="cl-unknown"></ul>
+
+        <h2 class="part">Already fixed <span id="cl-fixed-count"></span></h2>
+        <p class="empty" id="cl-fixed-empty">Nothing had to be changed.</p>
+        <ul class="cards" id="cl-fixed"></ul>
+
+        <details class="sheet" id="cl-training">
+          <summary>Prepare for AI training</summary>
+          <p>Get a CSV with simple column names and types, and a short report. Gaps are not filled and nothing is made up.</p>
+          <form id="form-training" novalidate>
+            <label class="field">What should the model predict?<select id="tr-target"></select></label>
+            <h3>Columns to leave out</h3>
+            <p class="facts">Columns with personal data are ticked for you.</p>
+            <div class="checks" id="tr-columns"></div>
+            <p class="problem" id="tr-problem" role="alert" hidden></p>
+            <button class="secondary">Prepare the file</button>
+          </form>
+          <div id="tr-done" hidden>
+            <h3>Ready</h3>
+            <ul class="notes" id="tr-report"></ul>
+            <a class="primary button" data-download="training" download>Download for training</a>
+          </div>
+        </details>
+      </div>
+      <button type="button" class="danger" id="cl-delete" hidden>Delete this file now</button>
+      <div class="pending" id="cl-pending" role="region" aria-label="Your decisions" hidden>
+        <span id="cl-pending-text" role="status"></span>
+        <button type="button" class="primary" id="cl-check">Check again</button>
+      </div>
+    </section>
+
+    <section id="view-new" hidden>
+      <a class="back" href="#/">All tools</a>
       <div class="hero">
         <h1>Scattered document in. <mark>Tidy document out.</mark></h1>
         <p>Say how you want it to look. We do all the formatting, and your words stay exactly as you wrote them.</p>
@@ -58,7 +168,7 @@
     </section>
 
     <section id="view-document" hidden>
-      <a class="back" href="#/">Format another document</a>
+      <a class="back" href="#/format">Format another document</a>
       <h1 id="doc-name"></h1>
       <div id="doc-progress" class="progress" role="status" hidden><span class="lines" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="doc-progress-text">Formatting your document…</span></div>
       <div id="doc-failed" class="sheet" hidden><p class="problem" id="doc-error"></p></div>
@@ -85,11 +195,11 @@
       </form>
     </section>
 
-    <section id="view-documents" hidden>
-      <h1>My documents</h1>
+    <section id="view-files" hidden>
+      <h1>My files</h1>
       <p>Files are deleted automatically 24 hours after you upload them.</p>
-      <ul class="list" id="documents"></ul>
-      <p class="empty" id="documents-empty" hidden>Nothing here yet. <a href="#/">Format your first document</a>.</p>
+      <ul class="list" id="files"></ul>
+      <p class="empty" id="files-empty" hidden>Nothing here yet. <a href="#/">Choose a tool to begin</a>.</p>
     </section>
   </main>
 
@@ -97,7 +207,7 @@
     <form id="form-sign" novalidate>
       <button type="button" class="close" data-close aria-label="Close">×</button>
       <h2 id="sign-title">Create your free account</h2>
-      <p id="sign-why">Your documents stay private to you.</p>
+      <p id="sign-why">Your files stay private to you.</p>
       <label id="sign-name-row">Name<input id="sign-name" autocomplete="name" maxlength="80"></label>
       <label>Email<input id="sign-email" type="email" autocomplete="email" inputmode="email" maxlength="254"></label>
       <label>Password<input id="sign-password" type="password" autocomplete="new-password" maxlength="128"><small id="sign-hint">At least 10 characters. Three random words work well.</small></label>
@@ -119,7 +229,7 @@
       <p class="problem" id="pw-problem" role="alert" hidden></p>
       <button class="secondary">Change password</button>
       <h3>Delete account</h3>
-      <p>This removes your account, documents and saved formats for good. Enter your current password above first.</p>
+      <p>This removes your account, files and saved formats for good. Enter your current password above first.</p>
       <button type="button" class="danger" id="delete-account">Delete my account</button>
     </form>
   </dialog>

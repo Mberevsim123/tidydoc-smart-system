@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 
 import pandas as pd
@@ -37,6 +38,13 @@ class Schema:
 
     def column(self, column_id: str) -> ColumnProfile:
         return next(c for c in self.columns if c.id == column_id)
+
+    def with_optional_ids(self, ids: Collection[str]) -> Schema:
+        """Exactly these are optional, and columns without any value."""
+        return replace(
+            self,
+            columns=tuple(replace(c, optional=c.id in ids or c.kind is Kind.EMPTY) for c in self.columns),
+        )
 
     def with_optional(self, *names: str) -> Schema:
         return replace(

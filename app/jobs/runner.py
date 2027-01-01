@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from ..core import audit
 from ..core.database import Database, now
 from ..core.logs import describe
 from .models import BUSY, JobRecord, Status
@@ -69,11 +70,13 @@ class JobRunner:
                 for name, content in result.files.items():
                     self.files.write(service.ref(job, name), content)
                 outcome = {**result.values, "status": Status.READY}
+                counts = result.counts
             except Exception as error:  # a worker must never die silently
                 db.rollback()
                 log.error("%s job %s failed: %s", ticket.kind, job.id, describe(error))
                 outcome = {"status": Status.FAILED, "error": service.explain(error)}
-            self._finish(db, service, job, attempt, outcome)
+                counts = {}
+            self._finish(db, service, job, attempt, outcome, counts)
 
     @staticmethod
     def _claim(db: Session, model: type[JobRecord], ticket: Ticket) -> JobRecord | None:
@@ -120,12 +123,13 @@ class JobRunner:
             self.files.delete(job_id)
         return current == attempt
 
-    def _finish(
-        self, db: Session, service: JobService, job: JobRecord, attempt: int, values: dict[str, Any]
-    ) -> None:
+    def _finish(self, db: Session, service: JobService, job: JobRecord, attempt: int, values: dict[str, Any],
+                counts: dict[str, int] | None = None) -> None:  # fmt: skip
         model = service.model
-        db.execute(update(model).where(model.id == job.id, model.attempts == attempt)
-                   .values(**values, attention_at=None))  # fmt: skip
+        done = db.execute(update(model).where(model.id == job.id, model.attempts == attempt)
+                          .values(**values, attention_at=None))  # fmt: skip
+        if done.rowcount == 1:
+            audit.record(db, job.user_id, values["status"], service.kind, job.id, counts)
         db.commit()
         self._is_mine(
             db, model, job.id, attempt

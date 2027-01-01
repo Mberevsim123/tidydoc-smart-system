@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 import pandas as pd
 
@@ -60,6 +60,20 @@ class Table:
 
     def names(self) -> list[str]:
         return [column.name for column in self.columns]
+
+    def to_json(self) -> dict:
+        """So that a large workbook has to be read only once."""
+        return {"cells": {c: self.frame[c].tolist() for c in self.frame.columns},
+                "columns": [[c.id, c.name, c.original_name] for c in self.columns],
+                "source_rows": self.source_rows.tolist(), "skipped": [[s.number, s.reason] for s in self.skipped],
+                "notes": asdict(self.notes)}  # fmt: skip
+
+    @classmethod
+    def from_json(cls, data: dict) -> Table:
+        frame = pd.DataFrame(data["cells"], columns=[c[0] for c in data["columns"]], dtype="str")
+        rows = pd.Series(data["source_rows"], index=frame.index, dtype="int64")
+        return cls(frame, [Column(*c) for c in data["columns"]], rows, [SkippedRow(*s) for s in data["skipped"]],
+                   ReadingNotes(**data["notes"]))  # fmt: skip
 
     def by_name(self, name: str) -> pd.Series:
         return self.frame[next(c.id for c in self.columns if c.name == name)]

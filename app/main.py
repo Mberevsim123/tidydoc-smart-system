@@ -19,12 +19,14 @@ from sqlalchemy import text
 
 from .accounts.router import router as accounts_router
 from .assembly import assemble
+from .core.audit import forget_old
 from .core.config import Settings, get_settings
 from .core.errors import AppError
 from .core.logs import describe
 from .core.middleware import BodyLimit, CrossSiteGuard, SafeErrors, SecurityHeaders
 from .core.rate_limit import RequestLimits
 from .core.workspace import remove_abandoned_workspaces
+from .data.router import router as cleanings_router
 from .documents.router import router as documents_router
 from .jobs.runner import JobRunner
 
@@ -42,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         jobs.resume()
-        cleaner = asyncio.create_task(_keep_clean(jobs))
+        cleaner = asyncio.create_task(_keep_clean(jobs, settings.keep_audit_days))
         yield
         cleaner.cancel()
         await asyncio.to_thread(jobs.close)
@@ -56,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.rules = services.rules
     app.state.jobs = services.jobs
     app.state.documents = services.documents
+    app.state.cleanings = services.cleanings
 
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(BodyLimit, limit=settings.max_upload_bytes + 64 * 1024)
@@ -64,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _handle_errors(app)
     app.include_router(accounts_router)
     app.include_router(documents_router)
+    app.include_router(cleanings_router)
 
     @app.get("/healthz", include_in_schema=False)
     def health() -> dict:
@@ -86,7 +90,7 @@ def _redis_answers(redis: Redis | None) -> bool:
         return False
 
 
-async def _keep_clean(jobs: JobRunner) -> None:
+async def _keep_clean(jobs: JobRunner, audit_days: int) -> None:
     """Looks for forgotten jobs often, and for expired files every ten minutes."""
     for turn in itertools.count():
         try:
@@ -94,9 +98,15 @@ async def _keep_clean(jobs: JobRunner) -> None:
             if turn % (CLEANUP_SECONDS // RECOVER_SECONDS) == 0:
                 await asyncio.to_thread(jobs.purge_expired)
                 await asyncio.to_thread(remove_abandoned_workspaces)
+                await asyncio.to_thread(_forget_old_events, jobs, audit_days)
         except Exception as error:
             log.error("clean-up failed; will try again: %s", describe(error))
         await asyncio.sleep(RECOVER_SECONDS)
+
+
+def _forget_old_events(jobs: JobRunner, days: int) -> None:
+    with jobs.database.session() as db:
+        forget_old(db, days)
 
 
 def _handle_errors(app: FastAPI) -> None:

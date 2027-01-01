@@ -14,6 +14,7 @@ from .core.database import Database
 from .core.keys import load_keys
 from .core.rate_limit import MemoryRateLimiter, RateLimiter, RedisRateLimiter
 from .core.redis_client import connect
+from .data.service import CleaningService
 from .documents.cached_reading import CachedInterpreter
 from .documents.service import DocumentService
 from .engine.pipeline import DocumentFormatter
@@ -34,6 +35,7 @@ class Services:
     limiter: RateLimiter
     jobs: JobRunner
     documents: DocumentService
+    cleanings: CleaningService
     rules: RuleInterpreter
 
 
@@ -56,7 +58,10 @@ def assemble(settings: Settings) -> Services:
         jobs, JobLimits(keep_hours=settings.keep_files_hours, daily=settings.daily_documents),
         DocumentFormatter(Renderer(settings.render_timeout)), _interpreter(settings, rules, cache, secret),
     )  # fmt: skip
-    return Services(database, redis, limiter, jobs, documents, rules)
+    cleanings = CleaningService(
+        jobs, JobLimits(keep_hours=settings.keep_files_hours, daily=settings.daily_cleanings)
+    )
+    return Services(database, redis, limiter, jobs, documents, cleanings, rules)
 
 
 def _interpreter(settings: Settings, rules: RuleInterpreter, cache: Cache, secret: bytes) -> Interpreter:

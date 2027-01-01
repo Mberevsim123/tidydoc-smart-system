@@ -124,6 +124,7 @@ def download(document_id: DocumentId, kind: Literal["docx", "pdf"], request: Req
              db: Db) -> Response:  # fmt: skip
     request.app.state.limits.check_if_possible("download", user.id, request.client.host)
     job, content = _service(request).result(db, user.id, document_id, f"result.{kind}")
+    _service(request).note(db, job, "downloaded")
     name = quote(f"{job.name} - formatted.{kind}", safe="")
     return Response(content, media_type=MEDIA[kind],
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})  # fmt: skip

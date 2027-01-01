@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import io
 import re
-import unicodedata
 import zipfile
-from pathlib import PurePosixPath, PureWindowsPath
 
 from lxml import etree
 
 from ..core.errors import AppError
+from ..core.names import split_filename
 from ..core.packages import OLD_OFFICE, PackageLimits, PackageWording, check_package
 
 LIMITS = PackageLimits()
@@ -32,17 +31,14 @@ _PARSER = {"resolve_entities": False, "no_network": True, "load_dtd": False, "hu
 
 def clean_name(raw: str | None) -> tuple[str, str]:
     """Returns (display name, extension). The name is never used as a path."""
-    base = PureWindowsPath(PurePosixPath(raw or "").name).name
-    base = "".join(c for c in unicodedata.normalize("NFC", base) if c.isprintable() and c not in '<>:"/\\|?*')
-    path = PurePosixPath(base.strip(". ") or "document")
-    extension = path.suffix.lower()
+    stem, extension = split_filename(raw)
     if extension not in EXTENSIONS:
         hint = " Open it in Word and save it as .docx first." if extension in {".doc", ".odt", ".rtf"} else ""
         hint = hint or (
             " PDFs cannot be edited reliably: please upload the Word version." if extension == ".pdf" else ""
         )
         raise AppError(f"Please upload a Word document (.docx) or a text file (.txt, .md).{hint}")
-    return path.stem[:140] or "document", extension
+    return stem, extension
 
 
 def check_upload(content: bytes, extension: str) -> bytes:

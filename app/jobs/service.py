@@ -13,6 +13,7 @@ from typing import Any, ClassVar, Generic, TypeVar
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from ..core import audit
 from ..core.database import now
 from ..core.errors import AppError, Conflict, NotFound, Refused, TooManyRequests
 from .models import BUSY, JobRecord, Status
@@ -46,6 +47,7 @@ class Wording:
 class JobResult:
     files: dict[str, bytes] = field(default_factory=dict)
     values: dict[str, Any] = field(default_factory=dict)  # columns of the feature's own table
+    counts: dict[str, int] = field(default_factory=dict)  # for the audit trail
 
 
 class JobService(ABC, Generic[J]):
@@ -91,9 +93,14 @@ class JobService(ABC, Generic[J]):
         db.add(job)
         db.flush()
         self.files.write(self.ref(job, self.original_name(job)), original)
+        audit.record(db, job.user_id, "uploaded", self.kind, job.id)
         db.commit()
         self._enqueue(job)
         return job
+
+    def note(self, db: Session, job: J, action: str) -> None:
+        audit.record(db, job.user_id, action, self.kind, job.id)
+        db.commit()
 
     def check_idle(self, job: J) -> None:
         if job.status in BUSY:
@@ -170,6 +177,7 @@ class JobService(ABC, Generic[J]):
         mine = (self.model.id == job_id, self.model.user_id == user_id, self.model.expires_at > now())
         if not self._remove_where(db, *mine):
             raise NotFound(self.wording.missing)
+        audit.record(db, user_id, "deleted", self.kind, job_id)
         db.commit()
 
     def delete_all_for(self, db: Session, user_id: str) -> None:

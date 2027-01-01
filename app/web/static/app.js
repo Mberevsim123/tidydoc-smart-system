@@ -1,13 +1,7 @@
 import { api } from "./api.js";
+import { leaveCleaning, openCleaning } from "./clean.js";
+import { $, MAX_BYTES, count, make, onFile, onSubmit, problem, session, toast } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
-// Text always goes in through textContent, so nothing a user typed can run as code.
-const make = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
-const MAX_BYTES = 20 * 1024 * 1024;
 const EXAMPLES = [
   ["Final-year project", "Times New Roman 12, double spacing, justified. Headings bold 14, chapter titles centred in capital letters. 1 inch margins on A4. Number the pages at the bottom with roman numerals for preliminary pages. Add a table of contents. Full borders on tables."],
   ["APA 7", "APA 7th edition"],
@@ -17,37 +11,6 @@ const EXAMPLES = [
 const state = { user: null, file: null, mode: "file", current: null, afterSignIn: null, signUp: true, visit: 0 };
 
 // ---- small helpers ---------------------------------------------------------------------------
-
-function problem(id, message) {
-  $(id).textContent = message || "";
-  $(id).hidden = !message;
-}
-
-function toast(message) {
-  $("toast").textContent = message;
-  $("toast").classList.add("show");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => $("toast").classList.remove("show"), 3500);
-}
-
-/** Runs a form action once at a time, showing any problem next to it. */
-function onSubmit(form, problemId, action) {
-  $(form).addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = $(form).querySelector("button:not([type=button])");
-    if (button.disabled) return;
-    button.disabled = true;
-    problem(problemId, "");
-    try {
-      await action();
-    } catch (error) {
-      if (error.status === 401 && form !== "form-sign") askToSignIn(() => $(form).requestSubmit());
-      else problem(problemId, error.message);
-    } finally {
-      button.disabled = false;
-    }
-  });
-}
 
 function showReading(target, { understood, not_understood: missed }) {
   const marks = understood.flatMap((text) => [make("mark", { textContent: text }), " "]);
@@ -65,8 +28,8 @@ const later = (action, wait) => {
 // ---- account -----------------------------------------------------------------------------------
 
 function setUser(user) {
-  state.user = user;
-  $("nav-documents").hidden = !user;
+  state.user = session.user = user;
+  $("nav-files").hidden = !user;
   $("nav-account").textContent = user ? "Account" : "Sign in";
   loadFormats();
 }
@@ -86,6 +49,8 @@ function askToSignIn(then) {
   signMode(Boolean(then) && !localStorageSafe("returning"));
   $("sign").showModal();
 }
+
+session.askToSignIn = askToSignIn;
 
 function localStorageSafe(key, value) {
   try {
@@ -167,14 +132,7 @@ function chooseFile(file) {
   $("file-note").textContent = "Tap to choose a different file";
   $("drop").classList.add("chosen");
 }
-$("file").addEventListener("change", (event) => chooseFile(event.target.files[0]));
-for (const type of ["dragover", "dragleave", "drop"]) {
-  $("drop").addEventListener(type, (event) => {
-    event.preventDefault();
-    $("drop").classList.toggle("over", type === "dragover");
-    if (type === "drop") chooseFile(event.dataTransfer.files[0]);
-  });
-}
+onFile("file", "drop", chooseFile);
 
 const preview = later(async () => {
   const asked = $("ask").value.trim();
@@ -266,7 +224,6 @@ function showDocument(job) {
     make("img", { loading: "lazy", width: 900, height: 1273, alt: `Page ${index + 1}`, src: `${base}/pages/${index + 1}?r=${job.revision}` }),
     make("figcaption", { textContent: `Page ${index + 1} of ${pages}` }))));
   $("pages").scrollLeft = 0;
-  const count = (number, word) => `${number.toLocaleString()} ${word}${number === 1 ? "" : "s"}`;
   $("facts").textContent = [
     `${count(pages, "page")}, ${count(words, "word")}, ${count(headings, "heading")}, ${count(tables, "table")}.`,
     "Every word checked against your original.",
@@ -293,42 +250,53 @@ onSubmit("form-naming", "naming-problem", async () => {
   toast("Saved. You will find it when you format your next document.");
 });
 
-// ---- my documents --------------------------------------------------------------------------------------
+// ---- my files ------------------------------------------------------------------------------------------
 
-async function openDocuments() {
-  show("documents");
-  let jobs;
+async function openFiles() {
+  show("files");
+  let documents, cleanings;
   try {
-    jobs = await api.documents();
+    [documents, cleanings] = await Promise.all([api.documents(), api.cleanings.list()]);
   } catch (error) {
-    if (error.status === 401) return askToSignIn(openDocuments);
+    if (error.status === 401) return askToSignIn(openFiles);
     return toast(error.message);
   }
-  const labels = { queued: "Waiting", working: "Formatting", ready: "Ready", failed: "Needs attention" };
-  $("documents-empty").hidden = jobs.length > 0;
-  $("documents").replaceChildren(...jobs.map((job) => make("li", {},
-    make("a", { href: `#/document/${job.id}` },
+  const entries = [
+    ...documents.map((job) => ({ ...job, page: "document", what: "Document", busy: "Formatting", remove: api.remove })),
+    ...cleanings.map((job) => ({ ...job, page: "cleaning", what: "Data", busy: "Checking", remove: api.cleanings.remove })),
+  ].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const labels = { queued: "Waiting", ready: "Ready", failed: "Needs attention" };
+  $("files-empty").hidden = entries.length > 0;
+  $("files").replaceChildren(...entries.map((job) => make("li", {},
+    make("a", { href: `#/${job.page}/${job.id}` },
       make("strong", { textContent: job.name }),
-      make("small", { textContent: `${labels[job.status]}, ${new Date(job.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` })),
+      make("small", { textContent: `${job.what}, ${labels[job.status] || job.busy}, ${new Date(job.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` })),
     make("button", { type: "button", className: "quiet", textContent: "Delete", ariaLabel: `Delete ${job.name}`, onclick: async () => {
       if (!confirm(`Delete “${job.name}”? This cannot be undone.`)) return;
-      await api.remove(job.id).catch((error) => toast(error.message));
-      openDocuments();
+      await job.remove(job.id).catch((error) => toast(error.message));
+      openFiles();
     } }))));
 }
 
 // ---- moving between views ------------------------------------------------------------------------------
 
+const VIEWS = { home: "TidyDoc", new: "Format a document", document: "Your document", clean: "Clean my data", cleaning: "Your data", files: "My files" };
 function show(name) {
-  for (const view of ["new", "document", "documents"]) $(`view-${view}`).hidden = view !== name;
+  for (const view of Object.keys(VIEWS)) $(`view-${view}`).hidden = view !== name;
+  document.title = name === "home" ? VIEWS.home : `${VIEWS[name]} - TidyDoc`;
 }
 
 function route() {
   const [, page, id] = location.hash.split("/");
+  const known = /^[0-9a-f]{32}$/.test(id || "");
   state.visit += 1;
-  if (page === "document" && /^[0-9a-f]{32}$/.test(id || "")) openDocument(id);
-  else if (page === "documents") openDocuments();
-  else show("new");
+  leaveCleaning();
+  if (page === "document" && known) openDocument(id);
+  else if (page === "cleaning" && known) { show("cleaning"); openCleaning(id); }
+  else if (page === "files" || page === "documents") openFiles();
+  else if (page === "format") show("new");
+  else if (page === "clean") show("clean");
+  else show("home");
 }
 addEventListener("hashchange", () => { route(); scrollTo({ top: 0 }); $("main").focus({ preventScroll: true }); });
 

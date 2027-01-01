@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from typing import Literal
 
 import pandas as pd
 
@@ -27,6 +28,18 @@ class Locked(Exception):
 
 class NoSuchThing(Exception):
     """A suggestion, group or cell that is not (or no longer) there."""
+
+
+@dataclass(frozen=True)
+class Decision:
+    """One thing the user decided. Without ``rows`` it is about everything left in that group."""
+
+    action: Literal["accept", "decline", "write", "undo"]
+    key: str = ""
+    rows: tuple[int, ...] | None = None
+    column: str = ""
+    value: str = ""
+    group: int = 0
 
 
 @dataclass(frozen=True)
@@ -146,6 +159,62 @@ class CleaningSession:
 
     # ---- decisions -----------------------------------------------------------------------------
 
+    def decide(self, decisions: Sequence[Decision]) -> int:
+        """Applies many decisions, looking for the problems only once. Returns how many no longer fitted.
+
+        What was said about single rows counts before what was said about their whole group.
+        """
+        missed = 0
+        for decision in sorted((d for d in decisions if d.action == "undo"), key=lambda d: -d.group):
+            try:
+                self.undo(decision.group)
+            except NoSuchThing:
+                missed += 1
+        rest = [d for d in decisions if d.action != "undo"]
+        if not rest:
+            return missed
+        suggested, unknown = self._sort(self._all_findings())
+        found = {f.key: f for f in (*suggested, *unknown)}
+        typed: dict[str, dict[int, str]] = {}
+        for decision in (d for d in rest if d.action == "write"):
+            row = decision.rows[0] if decision.rows else -1
+            try:
+                self._check_writable(row, decision.column, decision.value)
+                typed.setdefault(decision.column, {})[row] = decision.value
+            except (NoSuchThing, Locked):
+                missed += 1
+        chosen: dict[str, dict[int, str]] = {}  # key -> row -> accept or decline
+        for decision in sorted((d for d in rest if d.action != "write"), key=lambda d: d.rows is None):
+            finding = found.get(decision.key)
+            if finding is None or (decision.action == "accept" and finding.fix is not Fix.SUGGESTED):
+                missed += 1
+                continue
+            rows = (
+                finding.cells.index
+                if decision.rows is None
+                else finding.cells.index.intersection(decision.rows)
+            )
+            missed += not len(rows)
+            answers = chosen.setdefault(decision.key, {})
+            for row in rows:
+                if row not in typed.get(finding.column, {}):
+                    answers.setdefault(row, decision.action)
+        for column, values in typed.items():
+            rows = pd.Index(list(values))
+            cells = pd.DataFrame(
+                {"old": self._frame.loc[rows, column], "new": list(values.values())}, index=rows, dtype="str"
+            )
+            self._record("typed", "Typed by you", How.TYPED, cells, column)
+        for key, answers in chosen.items():
+            finding = found[key]
+            yes = pd.Index([row for row, answer in answers.items() if answer == "accept"])
+            no = pd.Index([row for row, answer in answers.items() if answer == "decline"])
+            if len(no):
+                self._say_no(finding.check, finding.column, finding.cells.loc[no, "old"])
+            if len(yes):
+                self._apply(finding.only(yes), How.APPROVED)
+        return missed
+
     def accept(self, key: str, rows: Sequence[int] | None = None) -> ChangeGroup:
         return self._apply(self._suggestion(key, rows), How.APPROVED)
 
@@ -155,15 +224,17 @@ class CleaningSession:
 
     def write(self, row: int, column: str, value: str) -> ChangeGroup:
         """The user knows better and types the value."""
+        self._check_writable(row, column, value)
+        cells = pd.DataFrame({"old": [self._frame.at[row, column]], "new": [value]}, index=[row], dtype="str")
+        return self._record("typed", "Typed by you", How.TYPED, cells, column)
+
+    def _check_writable(self, row: int, column: str, value: str) -> None:
         if row not in self.current.index or column not in self._frame.columns:
             raise NoSuchThing("That cell is not in the table.")
         if self.schema.column(column).locked:
             raise Locked("Values in bank data cannot be changed here. Correct them at the source.")
-        old = self._frame.at[row, column]
-        if old == value:
+        if self._frame.at[row, column] == value:
             raise NoSuchThing("That is already the value.")
-        cells = pd.DataFrame({"old": [old], "new": [value]}, index=[row], dtype="str")
-        return self._record("typed", "Typed by you", How.TYPED, cells, column)
 
     def undo(self, group_id: int) -> None:
         """Puts the old values back. Later changes to the same cells were built on them, so they go too.
@@ -192,6 +263,30 @@ class CleaningSession:
             elif group.id != group_id:
                 kept.append(group)
         self.groups = kept
+
+    # ---- keeping it for later ------------------------------------------------------------------
+
+    def to_json(self) -> dict:
+        """Everything that was done and refused. Together with the original table it gives this session back."""
+        groups = [{"id": g.id, "check": g.check, "reason": g.reason, "how": g.how, "column": g.column,
+                   "rows": g.cells.index.tolist(), **{c: g.cells[c].tolist() for c in g.cells.columns}}
+                  for g in self.groups]  # fmt: skip
+        declined = [
+            [check, column, old.index.tolist(), old.tolist()]
+            for (check, column), old in self._declined.items()
+        ]
+        return {"groups": groups, "declined": declined, "next_id": self._next_id}
+
+    def restore(self, saved: dict) -> None:
+        for item in saved["groups"]:
+            cells = pd.DataFrame(
+                {c: item[c] for c in ("old", "new") if c in item}, index=item["rows"], dtype="str"
+            )
+            self._next_id = item["id"]
+            self._record(item["check"], item["reason"], How(item["how"]), cells, item["column"])
+        for check, column, rows, old in saved["declined"]:
+            self._declined[check, column] = pd.Series(old, index=rows, dtype="str")
+        self._next_id = saved["next_id"]
 
     # ---- helpers -------------------------------------------------------------------------------
 

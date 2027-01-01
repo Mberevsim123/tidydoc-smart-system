@@ -1,9 +1,14 @@
 # TidyDoc
 
-Upload a scattered document, say in plain words how it should look, and download it formatted.
+Two tools that share one account:
 
-Being built: **Clean my data** (reading, scoring and cleaning work; there is no screen for it yet) and **Write a
-letter**.
+- **Format a document:** upload a scattered document, say in plain words how it should look, and download it formatted.
+- **Clean my data:** upload an Excel or CSV list. Certain faults are fixed, doubtful ones are suggested, and the rest is
+  shown to you. Every change is logged and can be undone, and no value is ever made up.
+
+**Write a letter** is being built.
+
+Formatting instructions look like this:
 
 > Times New Roman 12, double spacing, justified, chapter titles bold and centred, number the pages at the
 > bottom, add a table of contents.
@@ -40,7 +45,7 @@ macOS 12. Servers use the newer ones in `requirements.txt`.
 ```bash
 cp .env.example .env                 # then set TIDYDOC_REDIS_PASSWORD, for example to the output of: openssl rand -hex 24
 docker compose up --build
-python scripts/smoke_test.py         # formats a small document through the running system
+python scripts/smoke_test.py         # formats a document and cleans a list through the running system
 ```
 
 This starts three parts: the web server, a worker that does the heavy work, and Redis. Add workers with
