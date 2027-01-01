@@ -110,6 +110,30 @@ certain fix is left. What remains is either a suggestion or unknown. Each check 
 - **Look-alikes** are compared only inside small groups: same contact; or same start of the name and same first or last part
   of the phone number.
 
+### Data profiles
+
+A profile (`app/data/engine/profiles`) is one class: the column names that speak for it, what those columns mean, and its
+extra checks. `suggest_profile` adds up the points of the names it finds; below 3 points the general profile is used. To
+add "Hospital", write one class and add it to `PROFILES` (`test_a_new_profile_needs_one_class_and_no_engine_change`).
+
+| Profile | Extra rules. All flag only, except where noted |
+|---|---|
+| Customers | Text that is not a name or an address; an address that ends with another state |
+| Applicants | Periods that end before they start or overlap; graduation years; dates of birth; B.Sc. and BSc written alike (fixed) |
+| Bank | Balance = previous balance + credit - debit, for each account, in either row order |
+| Staff | Net = gross - deductions; pay below zero; one bank account for several staff; dates as above |
+| Products | Price or quantity below zero; one code on several rows; kg and Kgs written alike (fixed) |
+
+**Bank data is locked.** `BankProfile` locks every column except dates, and all rows. `CleaningSession` applies the lock to
+what every check proposes: a locked value may be written differently (`₦5,000` and `5000`), nothing is suggested for it, and
+no row can be removed. Typing another value is refused too. The reconciliation then proves it again from the log.
+
+A fault found by a check with `counts_as_invalid`, such as a wrong balance, counts as an invalid cell in the score. It is
+judged with deleted values put back, so deleting a value cannot hide the fault.
+
+`privacy.shown` is the only way a value may reach a screen: account, card, BVN and NIN numbers keep their last four digits,
+and so do long numbers inside text. `privacy.refuse_card_secrets` must run before a file is stored.
+
 ### How a job survives
 
 1. The request writes the job to the database, then puts a ticket (kind, id, revision) in the queue.
@@ -212,6 +236,10 @@ rate-limited.
 - A file exported twice, so that every row is there twice, gets suggestions, not automatic removal: its numbers are then no
   longer unique.
 - Near-duplicate people are found only if the table has a name column and a phone or email column.
+- The balance check needs a debit or credit column. One amount column with a type beside it is not followed yet.
+- A statement whose accounts are mixed without an account column shows wrong balances.
+- Secret numbers are recognised by their column name, or by ten or more digits inside text. A column with a meaningless name
+  shows its numbers in full.
 - The kind of a column is informed guesswork from its name and values.
 - Not supported: PDF and old .doc uploads, columns, watermarks, automatic heading numbers.
 
@@ -242,3 +270,4 @@ rate-limited.
 | 3 | Redis limits, queue and cache; separate worker; jobs claimed in the database | RQ stores pickles by default; a worker stopped by its time limit would have left LibreOffice running; the search for private data in Redis first missed RQ's compressed entries |
 | 4 | Data reader, column types, Data quality score | "marketing 2026" was read as a date in March; a shortcut for phone numbers accepted ranges that do not exist (0900, 0918); cells with only an invisible character did not count as empty |
 | 5 | Cleaning checks, suggestions, change log, undo, reconciliation | "O'BRIEN" became "O'brien"; a phone slip in the last four digits was missed; the last pass was done twice (50,000 rows: 47 s, now 33 s) |
+| 6 | Profiles for customers, applicants, bank, staff and products; locked bank data; masking; card rule | Following a long statement in the wrong row order never finished, because the possible balances kept growing; a lenient test hid that `named()` without kinds found nothing |

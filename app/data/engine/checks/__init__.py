@@ -15,9 +15,12 @@ from .values import (
     UnusualNumbers,
 )
 
-GENERAL_CHECKS: tuple[Check, ...] = (
+# What they propose can change the table. The flags come last and only say what is left.
+CORRECTIONS: tuple[Check, ...] = (
     Spaces(), EmptyWords(), BrokenLetters(), SameStyle(), LikelySlips(), NameCapitals(), TotalRows(), RepeatedRows(),
-    LookAlikes(), UnusualNumbers(), OpenDates(), ImpossibleValues(), MissingValues(),
+    LookAlikes(),
 )  # fmt: skip
+FLAGS: tuple[Check, ...] = (UnusualNumbers(), OpenDates(), ImpossibleValues(), MissingValues())
+GENERAL_CHECKS = (*CORRECTIONS, *FLAGS)
 
-__all__ = ["GENERAL_CHECKS", "Check", "Context"]
+__all__ = ["CORRECTIONS", "FLAGS", "GENERAL_CHECKS", "Check", "Context"]

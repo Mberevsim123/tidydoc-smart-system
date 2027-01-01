@@ -18,7 +18,7 @@ take part in every comparison. Deleting something difficult can therefore never 
 from __future__ import annotations
 
 import math
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 import pandas as pd
@@ -28,6 +28,8 @@ from .kinds import each
 from .schema import Schema, kind_of
 from .values import is_empty
 
+# Column -> rows that a data profile found wrong, such as a balance that does not add up.
+Faults = Callable[[pd.DataFrame], dict[str, set[int]]]
 WEIGHTS = {"completeness": 0.35, "validity": 0.30, "consistency": 0.20, "uniqueness": 0.15}
 
 
@@ -57,26 +59,33 @@ class Defects:
 
 
 def measure(frame: pd.DataFrame, schema: Schema, original: pd.DataFrame | None = None,
-            excused: Collection[int] = ()) -> Quality | None:  # fmt: skip
+            excused: Collection[int] = (), faults: Faults | None = None) -> Quality | None:  # fmt: skip
     """``excused`` lists rows that were removed for an accepted reason, such as an approved duplicate.
 
     None if there is nothing to measure.
     """
-    return score(find_defects(frame, schema, original, excused))
+    return score(find_defects(frame, schema, original, excused, faults))
 
 
 def find_defects(frame: pd.DataFrame, schema: Schema, original: pd.DataFrame | None = None,
-                 excused: Collection[int] = ()) -> Defects:  # fmt: skip
+                 excused: Collection[int] = (), faults: Faults | None = None) -> Defects:  # fmt: skip
     frame, lost = _with_lost_values(frame, schema, original, excused)
     missing, invalid, inconsistent = {}, {}, {}
+    faulty = (
+        faults(frame) if faults else {}
+    )  # judged with lost values put back, so that deleting hides nothing
     for profile in schema.columns:
         values = frame[profile.id]
         blank = each(values, is_empty).astype(bool)
         gone = lost[profile.id]
         judged = kind_of(profile).judge(values[~blank])
         missing[profile.id] = gone if profile.optional else blank | gone
-        invalid[profile.id] = judged.invalid.reindex(values.index, fill_value=False) & ~gone
-        inconsistent[profile.id] = judged.inconsistent.reindex(values.index, fill_value=False) & ~gone
+        wrong = judged.invalid.reindex(values.index, fill_value=False)
+        wrong |= ~blank & values.index.isin(list(faulty.get(profile.id, ())))
+        invalid[profile.id] = wrong & ~gone
+        inconsistent[profile.id] = (
+            judged.inconsistent.reindex(values.index, fill_value=False) & ~gone & ~wrong
+        )
     shape = {"index": frame.index, "columns": [c.id for c in schema.columns]}
     return Defects(pd.DataFrame(missing, **shape), pd.DataFrame(invalid, **shape),
                    pd.DataFrame(inconsistent, **shape), _repeated(frame, schema))  # fmt: skip

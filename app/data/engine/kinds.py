@@ -246,28 +246,44 @@ class DateKind(ColumnKind):
 
     kind = Kind.DATE
     same_style_title = "Dates written as year-month-day"
+    _ONGOING = {
+        "present",
+        "till date",
+        "to date",
+        "till present",
+        "current",
+        "now",
+        "ongoing",
+    }  # the end of a job
 
     def is_valid(self, text: str) -> bool:
+        if self._is_ongoing(text):
+            return True
         reading = read_date(text)
         return reading is not None and reading.possible
 
+    def _is_ongoing(self, text: str) -> bool:
+        return squeeze(text).lower() in self._ONGOING
+
     def habits(self, text: str) -> tuple:
-        return (read_date(text).pattern,)
+        return (None if self._is_ongoing(text) else read_date(text).pattern,)
 
     def unclear(self, values: pd.Series) -> pd.Series:
         """03/04/2026 is clear only if the rest of the column always agrees on one order."""
         readings = each(values, read_date)
-        ambiguous = readings.map(lambda r: r.ambiguous).astype(bool)
-        serial = readings.map(lambda r: r.pattern == "serial").astype(bool)
+        ambiguous = readings.map(lambda r: bool(r and r.ambiguous)).astype(bool)
+        serial = readings.map(lambda r: bool(r and r.pattern == "serial")).astype(bool)
         return serial if date_order(readings) else ambiguous | serial
 
     def preferred(self, values: pd.Series, original: pd.Series) -> pd.Series:
         if not self._mixes_styles(values):
             return values.iloc[:0]
-        order = self._order(original)
+        order = self.order(original)
 
         def iso(text: str) -> str | None:
             reading = read_date(text)
+            if reading is None:
+                return None
             if (
                 reading.guesses_century
                 or reading.pattern == "serial"
@@ -280,7 +296,7 @@ class DateKind(ColumnKind):
 
     def suggestions(self, values: pd.Series, original: pd.Series) -> Iterator[Suggestion]:
         found = self._orders(original)
-        order = self._order(original)
+        order = self.order(original)
         month_first = order == "month"
         for title, detail, wanted in (
             ("Excel's number for a day, written as a date", "serial", lambda r: r.pattern == "serial"),
@@ -301,7 +317,7 @@ class DateKind(ColumnKind):
         return _clear_orders(each(original, read_date))
 
     @staticmethod
-    def _order(original: pd.Series) -> str | None:
+    def order(original: pd.Series) -> str | None:
         """From the column as uploaded: cleaning some dates must not change how the others are read."""
         return date_order(each(original, read_date))
 

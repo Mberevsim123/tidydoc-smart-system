@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -29,6 +30,13 @@ class Context:
     def of_kind(self, *kinds: Kind) -> list[ColumnProfile]:
         return [c for c in self.schema.columns if c.kind in kinds]
 
+    def named(self, name: re.Pattern[str], *kinds: Kind) -> list[ColumnProfile]:
+        """Of any kind if none is given."""
+        return [c for c in (self.of_kind(*kinds) if kinds else self.schema.columns) if name.search(c.plain)]
+
+    def one(self, name: re.Pattern[str], *kinds: Kind) -> ColumnProfile | None:
+        return next(iter(self.named(name, *kinds)), None)
+
     @staticmethod
     def _filled(values: pd.Series) -> pd.Series:
         return values[~each(values, is_empty).astype(bool)]
@@ -38,6 +46,7 @@ class Check(ABC):
     """Finds one sort of problem. To add a check: extend this and add it to GENERAL_CHECKS or to a profile."""
 
     name: str
+    counts_as_invalid = False  # True: what it flags lowers the score
 
     @abstractmethod
     def find(self, context: Context) -> Iterator[Finding]: ...

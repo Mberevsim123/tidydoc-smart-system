@@ -49,7 +49,7 @@ _SIGNS = {
     "eur": "EUR",
 }  # fmt: skip
 _MONEY = re.compile(
-    r"(₦|\$|£|€|ngn|usd|gbp|eur|n)?\s?([\d.,]{1,60})\s?(₦|naira|ngn|usd|gbp|eur)?", re.I | re.ASCII
+    r"(₦|\$|£|€|ngn|usd|gbp|eur|n)?\s?([\d.,]{1,60})\s?(₦|naira|ngn|usd|gbp|eur)?\s?(cr|dr)?", re.I | re.ASCII
 )
 _SHORTHAND = re.compile(r"(?:₦|ngn|n)?\s?(\d{1,9}(?:\.\d{1,3})?)\s?(k|m|million|thousand)", re.I | re.ASCII)
 
@@ -57,7 +57,7 @@ _SHORTHAND = re.compile(r"(?:₦|ngn|n)?\s?(\d{1,9}(?:\.\d{1,3})?)\s?(k|m|millio
 @dataclass(frozen=True)
 class Amount:
     value: Decimal
-    sign: str | None  # the currency as written
+    sign: str | None  # the currency as written, or "CR/DR" where a bank marks the side
     grouped: bool | None  # None when the number is too small to show a habit
 
 
@@ -80,6 +80,11 @@ def read_amount(text: str) -> Amount | None:
     except InvalidOperation:
         return None
     sign = found[1] or found[3]
+    if found[4]:
+        if negative:
+            return None  # a minus and a side: which one counts?
+        grouped = "," in digits if value >= 1000 else None
+        return Amount(-value if found[4].lower() == "dr" else value, "CR/DR", grouped)
     grouped = "," in digits if value >= 1000 else None
     return Amount(-value if negative else value, _SIGNS[sign.lower()] if sign else None, grouped)
 

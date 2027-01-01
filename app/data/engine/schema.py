@@ -23,31 +23,47 @@ class ColumnProfile:
     kind: Kind
     optional: bool = False
     unique: bool = False  # every row should have its own value, such as a staff number
+    locked: bool = False  # spaces and the way of writing may change, the value never, not even by the user
+
+    @property
+    def plain(self) -> str:
+        return plain_name(self.name)
 
 
 @dataclass(frozen=True)
 class Schema:
     columns: tuple[ColumnProfile, ...]
+    rows_locked: bool = False  # no row may be removed
+
+    def column(self, column_id: str) -> ColumnProfile:
+        return next(c for c in self.columns if c.id == column_id)
 
     def with_optional(self, *names: str) -> Schema:
-        return Schema(tuple(replace(c, optional=c.optional or c.name in names) for c in self.columns))
+        return replace(
+            self, columns=tuple(replace(c, optional=c.optional or c.name in names) for c in self.columns)
+        )
 
 
-def _hint(*words: str) -> re.Pattern[str]:
+def plain_name(name: str) -> str:
+    """ "dateJoined" and "date_joined" are "date joined"."""
+    return re.sub(r"[_.]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)).strip()
+
+
+def hint(*words: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![a-z])(?:{'|'.join(words)})(?![a-z])", re.I)
 
 
-PHONE = _hint("phones?", "mobile", "gsm", "tel", "telephone", "whatsapp", "cell", "phone ?(?:no|number)")
-EMAIL = _hint("e-?mails?")
-DATE = _hint("dates?", "dob", "day", "birthday", "born", "joined", "started?", "ended?", "expiry", "due")
-MONEY = _hint("amounts?", "price", "cost", "salary", "pay", "wages?", "balance", "debit", "credit", "total", "fees?",
+PHONE = hint("phones?", "mobile", "gsm", "tel", "telephone", "whatsapp", "cell", "phone ?(?:no|number)")
+EMAIL = hint("e-?mails?")
+DATE = hint("dates?", "dob", "day", "birthday", "born", "joined", "started?", "ended?", "expiry", "due")
+MONEY = hint("amounts?", "price", "cost", "salary", "pay", "wages?", "balance", "debit", "credit", "total", "fees?",
               "paid", "naira", "allowance", "tax", "pension", "deductions?", "bonus", "gross", "net", "income")  # fmt: skip
-STATE = _hint("states?")
-IDENTIFIER = _hint("id", "ids", "code", "sku", "ref", "reference", "reg", "matric", "serial", "account", "acct", "bvn",
+STATE = hint("states?")
+IDENTIFIER = hint("id", "ids", "code", "sku", "ref", "reference", "reg", "matric", "serial", "account", "acct", "bvn",
                    "nin", "passport", "barcode", "no", "number", "s/n")  # fmt: skip
-NAMES_ONE_ROW = _hint("id", "sku", "ref", "reference", "reg(?:istration)? ?(?:no|number)?", "matric ?(?:no|number)?",
+NAMES_ONE_ROW = hint("id", "sku", "ref", "reference", "reg(?:istration)? ?(?:no|number)?", "matric ?(?:no|number)?",
                       "s/n", "invoice ?(?:no|number)", "(?:staff|customer|product|item|student|employee) ?(?:no|number|code)")  # fmt: skip
-SHARED = _hint("account", "acct", "phone", "mobile", "parent", "manager", "branch", "department", "state")
+SHARED = hint("account", "acct", "phone", "mobile", "parent", "manager", "branch", "department", "state")
 _ID_SHAPE = re.compile(
     r"0\d{4,}|\d{10,}|\d(?:\.\d+)?e\+?\d{1,3}|(?=.{0,20}\d)[a-z]{1,6}[-/ ]?[\w/-]{1,20}", re.I | re.ASCII
 )
@@ -62,7 +78,7 @@ def _profile(column: Column, values: pd.Series) -> ColumnProfile:
     filled = values[~each(values, is_empty).astype(bool)]
     if filled.empty:
         return ColumnProfile(column.id, column.name, Kind.EMPTY, optional=True)
-    name = re.sub(r"[_.]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", column.name))
+    name = plain_name(column.name)
     sample = filled if len(filled) <= SAMPLE else filled.sample(SAMPLE, random_state=0)
     kind = _kind(name, sample)
     unique = bool(

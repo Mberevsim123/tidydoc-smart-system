@@ -11,7 +11,7 @@ from functools import cached_property
 
 import pandas as pd
 
-from .changes import ChangeGroup, How, reconcile
+from .changes import ChangeGroup, How, keeps_value, reconcile
 from .checks import GENERAL_CHECKS, Check, Context
 from .findings import Finding, Fix
 from .quality import Quality, measure
@@ -19,6 +19,10 @@ from .schema import Schema
 from .table import Table
 
 MAX_PASSES = 5
+
+
+class Locked(Exception):
+    """Bank data may not be edited here. The message is for the user."""
 
 
 class NoSuchThing(Exception):
@@ -79,11 +83,20 @@ class CleaningSession:
         return Review(self._before, self.measure(), list(self.groups), suggested, unknown)
 
     def measure(self) -> Quality | None:
-        return measure(self.current, self.schema, self.original, self._removed.index[self._removed])
+        excused = self._removed.index[self._removed]
+        return measure(self.current, self.schema, self.original, excused, self._faults)
 
     @cached_property
     def _before(self) -> Quality | None:
-        return measure(self.original, self.schema)
+        return measure(self.original, self.schema, faults=self._faults)
+
+    def _faults(self, frame: pd.DataFrame) -> dict[str, set[int]]:
+        found: dict[str, set[int]] = {}
+        for check in self._checks:
+            if check.counts_as_invalid:
+                for finding in check.find(Context(frame, self.original, self.schema)):
+                    found.setdefault(finding.column, set()).update(finding.cells.index)
+        return found
 
     @staticmethod
     def _sort(findings: Iterable[Finding]) -> tuple[list[Finding], list[Finding]]:
@@ -102,7 +115,10 @@ class CleaningSession:
         return suggested, unknown
 
     def _ask(self, check: Check) -> Iterable[Finding]:
-        for finding in check.find(Context(self.current, self.original, self.schema)):
+        for raw in check.find(Context(self.current, self.original, self.schema)):
+            finding = self._within_locks(raw)
+            if finding is None:
+                continue
             no = self._declined.get((finding.check, finding.column))
             if no is None:
                 yield finding
@@ -111,6 +127,22 @@ class CleaningSession:
             said_no = cells.index.isin(no.index) & (cells["old"] == no.reindex(cells.index)).to_numpy()
             if not said_no.all():
                 yield finding.only(cells.index[~said_no])
+
+    def _within_locks(self, finding: Finding) -> Finding | None:
+        """Holds for every check, so that no check has to remember it."""
+        if finding.removes_rows and self.schema.rows_locked:
+            return Finding(
+                finding.check, Fix.UNKNOWN, finding.title, finding.cells[["old"]], None, finding.detail
+            )
+        if finding.column is None or finding.fix is Fix.UNKNOWN:
+            return finding
+        column = self.schema.column(finding.column)
+        if not column.locked:
+            return finding
+        if finding.fix is Fix.SUGGESTED:
+            return None  # whatever is wrong there is still flagged
+        same = keeps_value(finding.cells, column)
+        return finding.only(finding.cells.index[same]) if same.any() else None
 
     # ---- decisions -----------------------------------------------------------------------------
 
@@ -125,6 +157,8 @@ class CleaningSession:
         """The user knows better and types the value."""
         if row not in self.current.index or column not in self._frame.columns:
             raise NoSuchThing("That cell is not in the table.")
+        if self.schema.column(column).locked:
+            raise Locked("Values in bank data cannot be changed here. Correct them at the source.")
         old = self._frame.at[row, column]
         if old == value:
             raise NoSuchThing("That is already the value.")
