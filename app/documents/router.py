@@ -75,6 +75,7 @@ def create_document(
     file: Annotated[UploadFile | None, File()] = None,
     text: Annotated[str | None, Form(max_length=MAX_TEXT_CHARS)] = None,
 ) -> DocumentJob:  # fmt: skip
+    request.app.state.limits.check("upload", user.id, request.client.host)
     if file is not None:
         name, extension = clean_name(file.filename)
         content = file.file.read()
@@ -98,7 +99,7 @@ def get_document(document_id: DocumentId, request: Request, user: CurrentUser, d
 @router.post("/documents/{document_id}/refine", response_model=DocumentOut, status_code=202)
 def refine_document(document_id: DocumentId, data: InstructionsIn, request: Request, user: CurrentUser,
                     db: Db) -> DocumentJob:  # fmt: skip
-    request.app.state.limiter.hit(f"refine:{user.id}", 60, 3600)
+    request.app.state.limits.check("correction", user.id, request.client.host)
     return _service(request).refine(db, user.id, document_id, data.instructions)
 
 
@@ -121,6 +122,7 @@ def page_image(document_id: DocumentId, number: Annotated[int, Path(ge=1)], requ
 @router.get("/documents/{document_id}/download/{kind}")
 def download(document_id: DocumentId, kind: Literal["docx", "pdf"], request: Request, user: CurrentUser,
              db: Db) -> Response:  # fmt: skip
+    request.app.state.limits.check_if_possible("download", user.id, request.client.host)
     job, content = _service(request).result(db, user.id, document_id, f"result.{kind}")
     name = quote(f"{job.name} - formatted.{kind}", safe="")
     return Response(content, media_type=MEDIA[kind],

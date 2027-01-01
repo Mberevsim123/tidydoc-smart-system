@@ -11,6 +11,7 @@
 | R5 | Give correct page numbers in contents lists | `test_every_contents_entry_points_to_the_right_page` |
 | R6 | Let the user correct the result in words | refine step in the journey test |
 | R7 | Keep each user's documents private | `test_one_user_can_never_reach_anothers_things`, `test_ownership_holds_for_every_feature` |
+| R10 | Share limits and jobs between servers; lose nothing when Redis stops | `test_redis.py`, with two real servers and a real worker |
 | R8 | Keep what users write out of the logs | the last group of tests in `test_jobs.py` |
 | R9 | Keep stored files and private texts unreadable without the master key, and refuse changed ones | `test_encryption.py` |
 
@@ -22,12 +23,14 @@ app/
   engine/      how it is done          readers > cleaner > structure > styler > layout > contents > integrity
                pipeline.py runs them in order; renderer.py drives LibreOffice
   jobs/        the life of any job     service.py (accept, hand over, expire), runner.py (background work),
-               shared by all features  queue.py, storage.py, models.py
+               shared by all features  queue.py, redis_queue.py, storage.py, models.py, rotation.py
   documents/   the formatting feature  validation.py, service.py, router.py
   accounts/    who you are, what you may do
   core/        settings, database, middleware, rate limits, keys.py, crypto.py, columns.py (encrypted columns)
   web/static/  the interface (no build step)
-  main.py      wires everything together
+  assembly.py  builds the parts, for both the web server and the worker
+  main.py      the web server
+  worker.py    does queued jobs in separate processes
 ```
 
 Dependencies point one way: `documents` uses `jobs` and `engine`, `engine` uses `spec`, and `spec` knows nothing else.
@@ -40,6 +43,24 @@ resuming after a restart and deletion are inherited. `test_jobs.py` proves it wi
 
 `FormatSpec` is the contract in the middle. The interpreter only produces one; the engine only consumes one.
 
+### How a job survives
+
+1. The request writes the job to the database, then puts a ticket (kind, id, revision) in the queue.
+2. A worker claims the job with one `UPDATE`. A second worker with the same ticket finds nothing to claim.
+3. While working, it pushes `attention_at` one minute ahead every 15 seconds.
+4. Every 15 seconds each web server looks for jobs whose `attention_at` has passed: their worker died or their ticket was
+   lost. They get a new ticket, at most three attempts in all.
+5. A worker that was wrongly thought dead cannot save its result: the attempt number no longer matches.
+
+### When Redis is down
+
+| | What happens |
+|---|---|
+| Sign-in, sign-up, uploads, corrections | "Please try again shortly" (503 with `Retry-After`) |
+| Viewing, downloading and deleting | Keep working |
+| Cache | Skipped |
+| Jobs already accepted | Stay in the database and continue when Redis is back |
+
 ## 3. Decisions and trade-offs
 
 | Decision | Why | Cost |
@@ -50,7 +71,10 @@ resuming after a restart and deletion are inherited. `test_jobs.py` proves it wi
 | All looks go into named Word styles | The author can adjust everything later in Word | Direct formatting in the text is dropped, except bold, italic and underline |
 | Measure pages with LibreOffice | Contents lists are right on opening | LibreOffice and Word can break a page differently (see 5) |
 | Server-side sessions, not JWT | Sign-out and password changes take effect at once | One small database read per request |
-| Threads and in-memory limits, not Redis/Celery | One process to run while the product is new | One server process only (see 6) |
+| Redis and RQ in production, threads and memory on a laptop | Several servers can share the work; development still starts with one command | Two versions of limiter, queue and cache, held to the same tests |
+| The database, not Redis, is the record of truth for jobs | Redis can be wiped at any moment | Every worker first claims its job in the database |
+| RQ tickets as JSON | RQ's default (pickle) would let anyone who can write to Redis run code on a worker | None worth noting |
+| The rules' reading of instructions is not cached, AI answers are | The rules need about 2 ms | None worth noting |
 | One table per feature, with shared columns from `JobRecord` | Formatting data did not have to move; each feature stays simple to query | A list of "everything I made" needs one query per feature |
 | Log the kind and place of an error, never its message | Messages often quote the value that caused them | Faults are a little harder to investigate; LibreOffice's own error text is not kept |
 | Each file has its own data key, sealed by the master key | Changing the master key rewrites 73 bytes of header per file, not the content | One more step to open a file |
@@ -71,7 +95,10 @@ resuming after a restart and deletion are inherited. `test_jobs.py` proves it wi
 | Zip bombs, oversized files | Limits on upload, unpacked size, entry count, XML size and picture size |
 | XML entity attacks, macros, hidden calls to other servers | Refused, or neutralised before LibreOffice sees the file |
 | Text crafted to slow the server | Instructions are matched clause by clause with simple patterns (timed in tests); limits on paragraph length and paragraphs per document |
-| A file that hangs LibreOffice | Separate throw-away profile, time limit, whole process group killed |
+| A file that hangs LibreOffice or eats the memory | Separate process per job, time and memory limits, throw-away profile, whole process group killed; given up after three attempts |
+| A document that tries to call out | In Docker, workers sit on a network without internet access |
+| Abuse of uploads, corrections and downloads | Hourly limits per person and per address, shared by all servers; 429 with `Retry-After` |
+| Redis read by somebody else | It holds ids, hashed names and encrypted cache entries only; password required, TLS required if it is on another machine |
 | Stolen disk, backup or database | AES-256-GCM on every stored file, and on document names and reports. The key lives only in the environment |
 | Changed, swapped, cut or planted files | Every 256 KB chunk is authenticated with its position, its owner, job and file name. A refusal is logged by `tidydoc.security` with ids only |
 | A changed original | SHA-256 taken on arrival and compared after every run |
@@ -98,8 +125,12 @@ rate-limited.
   and nothing else is changed.
 - Chatbot talk ("Certainly! Here is...") and raw formulas ($x^2$) are pointed out, never removed or converted.
 - Documents over 30,000 paragraphs are refused.
-- Starting the server re-queues every unfinished job. With two servers, one job could run twice (to be solved together
-  with the Redis queue).
+- Signed-out visitors can make the server read an upload (up to the size limit) before it is refused. A proxy should limit
+  connections per address.
+- Without Redis, only one server process may run.
+- The address-space limit for jobs works on Linux only. On macOS the worker shows the Redis address in the process list;
+  use it there for development only.
+- Two uploads sent in the same instant can pass the limit on active jobs by one.
 - Uploads over 1 MB and LibreOffice's working copies are readable in the temporary folder while in use. Docker keeps that
   folder in memory; elsewhere set `TMPDIR`. Copies left by a crash are removed after an hour. Memory can still be
   swapped to disk unless the server's swap is off or encrypted.
@@ -110,8 +141,7 @@ rate-limited.
 
 ## 6. Growing it
 
-1. **Several servers:** replace `ThreadQueue` with a shared queue, `RateLimiter` with Redis, and `FileStorage` with
-   S3. Each is a single class.
+1. **Several machines:** move SQLite to PostgreSQL and `FileStorage` to S3. Several processes on one machine already work.
 2. **Payments:** add a `billing` package (Paystack checkout plus a signature-checked webhook) and check the balance
    in `JobService.check_quota`.
 3. **A new setting:** add a field to `FormatSpec`, a rule to `RuleInterpreter`, its effect in the engine, and a test.
@@ -133,3 +163,4 @@ rate-limited.
 |---|---|---|
 | 1 | Shared job system (`app/jobs`), safe error logs, GitHub Actions | Database errors repeated user data; the web server printed full error messages even though the app handled them; two tests depended on the computer (footer text order, a 30-second wait) |
 | 2 | AES-256-GCM for files, names and reports; master key commands; fingerprints | After the upgrade, SQLite's side file still held the old readable names; one damaged row would have blocked the clean-up of everybody's files |
+| 3 | Redis limits, queue and cache; separate worker; jobs claimed in the database | RQ stores pickles by default; a worker stopped by its time limit would have left LibreOffice running; the search for private data in Redis first missed RQ's compressed entries |

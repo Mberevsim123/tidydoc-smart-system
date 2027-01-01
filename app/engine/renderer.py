@@ -55,6 +55,10 @@ class Renderer:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.communicate()
                 raise RenderError("Laying out the document took too long") from error
+            except BaseException:  # the worker's own time limit: never leave LibreOffice running behind
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                raise
             target = source.with_suffix(".pdf")
             if not target.exists():
                 raise RenderError(f"LibreOffice produced no PDF: {errors.decode(errors='replace')[:300]}")

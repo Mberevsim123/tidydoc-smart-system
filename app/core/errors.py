@@ -4,9 +4,10 @@
 class AppError(Exception):
     status = 400
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, retry_after: int | None = None) -> None:
         super().__init__(message)
         self.message = message
+        self.headers = {"Retry-After": str(retry_after)} if retry_after else {}
 
 
 class NotSignedIn(AppError):
@@ -42,3 +43,15 @@ class Refused(AppError):
 
 class TooManyRequests(AppError):
     status = 429
+
+    def __init__(self, message: str, retry_after: int = 60) -> None:
+        super().__init__(message, retry_after)
+
+
+class TryAgainShortly(AppError):
+    """A part we depend on is down, and going on without it would not be safe."""
+
+    status = 503
+
+    def __init__(self) -> None:
+        super().__init__("This is not available for a moment. Please try again shortly.", 30)

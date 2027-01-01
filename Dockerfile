@@ -11,5 +11,5 @@ RUN useradd --create-home tidydoc && mkdir -p data && chown tidydoc data
 USER tidydoc
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000
-# One process on purpose: the job queue and rate limits live in memory (see docs/ENGINEERING.md).
+# The web server. docker-compose.yml starts the same image again as the worker.
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --proxy-headers"]

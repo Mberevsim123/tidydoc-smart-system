@@ -30,6 +30,8 @@ class JobRecord(Base):
     status: Mapped[str] = mapped_column(String(10), default=Status.QUEUED, index=True)
     revision: Mapped[int] = mapped_column(default=1)
     error: Mapped[str | None] = mapped_column(String(300))
+    attempts: Mapped[int] = mapped_column(default=0)
+    attention_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # see runner.py
     sealed: Mapped[bool] = mapped_column(default=True)  # False only for files from before encryption
     fingerprint: Mapped[str | None] = mapped_column(String(64))  # SHA-256 of the original file
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=now)

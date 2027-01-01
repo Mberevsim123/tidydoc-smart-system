@@ -71,8 +71,8 @@ class Bench:
         self.database = Database(f"sqlite:///{folder}/jobs.db", TextCipher(keys))
         Base.metadata.create_all(self.database.engine)
         self.files = FileStorage(folder / "files", FileCipher(keys))
-        self.runner = JobRunner(self.database, self.files, lambda run: ThreadQueue(run, 1))
-        self.shouts = ShoutService(self.runner, JobLimits(keep_hours=24, daily=4, active=2))
+        self.runner = JobRunner(self.database, self.files, lambda run: ThreadQueue(run, 1), active_limit=2)
+        self.shouts = ShoutService(self.runner, JobLimits(keep_hours=24, daily=4))
         with self.database.session() as db:
             people = [User(email=f"{n}@example.com", name=n, password_hash="x") for n in ("ada", "bola")]
             db.add_all(people)

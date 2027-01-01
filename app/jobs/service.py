@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, ClassVar, Generic, TypeVar
 
-from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..core.database import now
@@ -21,6 +21,7 @@ from .runner import JobRunner
 from .storage import FileRef
 
 security = logging.getLogger("tidydoc.security")
+TICKET_PATIENCE = timedelta(minutes=5)  # a job still waiting after this gets a new ticket
 J = TypeVar("J", bound=JobRecord)
 
 
@@ -28,7 +29,6 @@ J = TypeVar("J", bound=JobRecord)
 class JobLimits:
     keep_hours: int
     daily: int
-    active: int = 3
 
 
 @dataclass(frozen=True)
@@ -79,13 +79,14 @@ class JobService(ABC, Generic[J]):
 
     def check_quota(self, db: Session, user_id: str) -> None:
         mine = select(func.count()).select_from(self.model).where(self.model.user_id == user_id)
-        if db.scalar(mine.where(self.model.status.in_(BUSY))) >= self._limits.active:
+        if self._runner.active_for(db, user_id) >= self._runner.active_limit:
             raise TooManyRequests(self.wording.too_many)
         if db.scalar(mine.where(self.model.created_at > now() - timedelta(days=1))) >= self._limits.daily:
-            raise TooManyRequests("You have reached today's limit. Please come back tomorrow.")
+            raise TooManyRequests("You have reached today's limit. Please come back tomorrow.", 3600)
 
     def accept(self, db: Session, job: J, original: bytes) -> J:
         job.expires_at = now() + timedelta(hours=self._limits.keep_hours)
+        job.attention_at = now() + TICKET_PATIENCE
         job.fingerprint = hashlib.sha256(original).hexdigest()
         db.add(job)
         db.flush()
@@ -105,7 +106,14 @@ class JobService(ABC, Generic[J]):
         claimed = db.execute(
             update(self.model)
             .where(self.model.id == job.id, self.model.revision == job.revision)
-            .values(**changes, status=Status.QUEUED, error=None, revision=job.revision + 1)
+            .values(
+                **changes,
+                status=Status.QUEUED,
+                error=None,
+                revision=job.revision + 1,
+                attempts=0,
+                attention_at=now() + TICKET_PATIENCE,
+            )
         )
         db.commit()
         if claimed.rowcount != 1:
@@ -174,10 +182,27 @@ class JobService(ABC, Generic[J]):
             return removed
 
     def resume(self) -> None:
+        self.announce_again(everything=not self._runner.queue.durable)
+
+    def announce_again(self, everything: bool = False) -> int:
+        """New tickets for jobs that nobody seems to be looking after. Workers ignore tickets they do not need."""
+        model, announced = self.model, 0
         with self._runner.database.session() as db:
-            waiting = select(self.model.id, self.model.revision).where(self.model.status.in_(BUSY))
-            for job_id, revision in db.execute(waiting):
-                self._runner.queue.put(Ticket(self.kind, job_id, revision))
+            stuck = select(model.id, model.revision, model.attention_at).where(model.status.in_(BUSY))
+            if not everything:
+                stuck = stuck.where(or_(model.attention_at.is_(None), model.attention_at <= now()))
+            for job_id, revision, seen in db.execute(stuck).all():
+                # Only if nothing moved meanwhile, so that two servers do not both announce the same job.
+                taken = db.execute(
+                    update(model)
+                    .where(model.id == job_id, model.revision == revision, model.attention_at == seen)
+                    .values(status=Status.QUEUED, attention_at=now() + TICKET_PATIENCE)
+                )
+                db.commit()
+                if taken.rowcount == 1:
+                    self._runner.queue.put(Ticket(self.kind, job_id, revision))
+                    announced += 1
+        return announced
 
     def _remove_where(self, db: Session, *conditions: ColumnElement[bool]) -> int:
         """Looks at ids only, so that one unreadable row can never stop other people's data from being deleted."""

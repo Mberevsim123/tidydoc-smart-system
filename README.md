@@ -13,9 +13,12 @@ You need Python 3.11 or newer (developed and tested on 3.13) and LibreOffice (us
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-alembic upgrade head                 # creates the database
+alembic upgrade head                 # creates the database; run it again after every update
 uvicorn app.main:create_app --factory --reload
 ```
+
+No Redis is needed on a laptop: limits, queue and cache then live inside the server. To try the production set-up, start
+Redis, set `TIDYDOC_REDIS_URL`, and run `python -m app.worker` in a second terminal.
 
 Open http://localhost:8000. The API reference is at http://localhost:8000/docs.
 
@@ -32,8 +35,13 @@ macOS 12. Servers use the newer ones in `requirements.txt`.
 ## Run it with Docker
 
 ```bash
+cp .env.example .env                 # then set TIDYDOC_REDIS_PASSWORD, for example to the output of: openssl rand -hex 24
 docker compose up --build
+python scripts/smoke_test.py         # formats a small document through the running system
 ```
+
+This starts three parts: the web server, a worker that does the heavy work, and Redis. Add workers with
+`docker compose up --scale worker=3`.
 
 ## Put it online
 
@@ -41,11 +49,12 @@ docker compose up --build
 2. Run `python -m app.cli new-key` and put the result in `TIDYDOC_MASTER_KEYS`. Keep a copy in a password manager, away
    from the data backups. **If the key is lost, nobody can open the stored files again.** The server does not start
    without it.
-3. Put an HTTPS proxy in front (Caddy, Nginx). Sign-in cookies are only sent over HTTPS in production.
-4. Set `FORWARDED_ALLOW_IPS` to the proxy's address so that rate limits see real visitors.
-5. Allow at least 2 GB of memory. LibreOffice does not fit on most free hosting plans.
-6. Without Docker, point `TMPDIR` to a folder in memory (such as `/dev/shm`): uploads and working copies pass through it.
-7. Back up the `data` volume, but never together with the master key.
+3. Set `TIDYDOC_REDIS_PASSWORD`. The server does not start in production without Redis.
+4. Put an HTTPS proxy in front (Caddy, Nginx). Sign-in cookies are only sent over HTTPS in production.
+5. Set `FORWARDED_ALLOW_IPS` to the proxy's address so that rate limits see real visitors.
+6. Allow at least 4 GB of memory. LibreOffice does not fit on most free hosting plans.
+7. Without Docker, point `TMPDIR` to a folder in memory (such as `/dev/shm`): uploads and working copies pass through it.
+8. Back up the `data` volume, but never together with the master key.
 
 ## Everyday commands
 
@@ -56,6 +65,8 @@ docker compose up --build
 | `alembic revision --autogenerate -m "what changed"` | New database migration |
 | `python -m app.cli promote you@example.com` | Make a user an administrator |
 | `python -m app.cli reset-password user@example.com` | Set a new password for a user who forgot theirs |
+| `python -m app.worker` | Do queued jobs (`--check` tells whether a worker is alive) |
+| `python scripts/smoke_test.py URL` | Check a running system from the outside |
 | `python -m app.cli new-key` | Create a master key |
 | `python -m app.cli rotate-keys` | Move everything to the newest master key |
 | `pip-audit -r requirements.txt` | Check the libraries for known security problems |

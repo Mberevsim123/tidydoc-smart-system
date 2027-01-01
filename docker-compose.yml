@@ -1,14 +1,63 @@
+# Needs a .env file with at least TIDYDOC_REDIS_PASSWORD (see .env.example).
+x-app: &app
+  build: .
+  image: tidydoc
+  env_file: [{ path: .env, required: false }]
+  environment:
+    TIDYDOC_REDIS_URL: "redis://:${TIDYDOC_REDIS_PASSWORD:?Set TIDYDOC_REDIS_PASSWORD in .env}@redis:6379/0"
+  volumes: ["data:/srv/data"]
+  tmpfs: ["/tmp:size=512m,mode=1777,nosuid,nodev"]   # readable working copies stay in memory
+  restart: unless-stopped
+  pids_limit: 300
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   web:
-    build: .
+    <<: *app
     ports: ["127.0.0.1:8000:8000"]   # put an HTTPS proxy such as Caddy in front
-    env_file: [{ path: .env, required: false }]
-    volumes: ["data:/srv/data"]
-    tmpfs: ["/tmp:size=512m,mode=1777,nosuid,nodev"]   # readable working copies stay in memory
-    restart: unless-stopped
+    networks: [front, back]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 40s
+
+  worker:                            # more at once: docker compose up --scale worker=3
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    networks: [back]                 # no way out to the internet, whatever a document tries
+    depends_on:                      # the web server prepares the database first
+      web: { condition: service_healthy }
+      redis: { condition: service_healthy }
     mem_limit: 2g
-    pids_limit: 300
-    cap_drop: [ALL]
+    stop_grace_period: 2m            # let the current document finish
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--check"]
+      interval: 30s
+      timeout: 15s
+      start_period: 30s
+
+  redis:
+    image: redis:8-alpine
+    environment:
+      REDISCLI_AUTH: "${TIDYDOC_REDIS_PASSWORD:?Set TIDYDOC_REDIS_PASSWORD in .env}"
+    # Nothing is written to disk: the database remembers every job, and limits and cache may be lost.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDISCLI_AUTH\" --save '' --appendonly no --maxmemory 128mb --maxmemory-policy noeviction"]
+    networks: [back]                 # no ports: only reachable from inside
+    restart: unless-stopped
+    mem_limit: 256m
     security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+
+networks:
+  front:
+  back:
+    internal: true
 volumes:
   data:

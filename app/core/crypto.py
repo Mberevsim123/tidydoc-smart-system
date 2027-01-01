@@ -42,6 +42,13 @@ def _subkeys(keys: MasterKeys, purpose: bytes) -> dict[int, AESGCM]:
     }
 
 
+def derive_secret(keys: MasterKeys, purpose: bytes) -> bytes:
+    """For hashing names (such as email addresses) that must not be readable or guessable elsewhere."""
+    return HKDF(SHA256(), KEY_BYTES, salt=None, info=b"tidydoc/1/" + purpose).derive(
+        keys.by_version[keys.current]
+    )
+
+
 class FileCipher:
     MAGIC = b"TDE1"
     _HEAD = struct.Struct(f">4sH{NONCE}s{KEY_BYTES + TAG}s7s")

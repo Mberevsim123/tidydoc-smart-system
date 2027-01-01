@@ -10,7 +10,7 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import Settings
+from .config import Settings, SettingsProblem
 
 log = logging.getLogger("tidydoc")
 KEY_BYTES = 32
@@ -18,7 +18,7 @@ MAX_VERSION = 65_535
 HINT = "Create one with: python -m app.cli new-key"
 
 
-class KeyProblem(Exception):
+class KeyProblem(SettingsProblem):
     """The server must not run with these keys. The message never contains the key itself."""
 
 

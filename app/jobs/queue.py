@@ -16,6 +16,8 @@ class Ticket:
 
 
 class JobQueue(Protocol):
+    durable: bool  # do waiting tickets survive a restart of the server?
+
     def put(self, ticket: Ticket) -> None: ...
 
     def close(self) -> None: ...
@@ -23,6 +25,8 @@ class JobQueue(Protocol):
 
 class ThreadQueue:
     """Runs jobs inside the server process. Enough for one process."""
+
+    durable = False
 
     def __init__(self, run: Callable[[Ticket], None], workers: int) -> None:
         self._run = run
