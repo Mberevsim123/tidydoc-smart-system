@@ -12,6 +12,8 @@
 | R6 | Let the user correct the result in words | refine step in the journey test |
 | R7 | Keep each user's documents private | `test_one_user_can_never_reach_anothers_things`, `test_ownership_holds_for_every_feature` |
 | R10 | Share limits and jobs between servers; lose nothing when Redis stops | `test_redis.py`, with two real servers and a real worker |
+| R11 | Read data files without changing or losing a value | `test_data_reading.py` |
+| R12 | Score data quality honestly; deleting difficult data never pays off | `test_data_quality.py` |
 | R8 | Keep what users write out of the logs | the last group of tests in `test_jobs.py` |
 | R9 | Keep stored files and private texts unreadable without the master key, and refuse changed ones | `test_encryption.py` |
 
@@ -25,6 +27,8 @@ app/
   jobs/        the life of any job     service.py (accept, hand over, expire), runner.py (background work),
                shared by all features  queue.py, redis_queue.py, storage.py, models.py, rotation.py
   documents/   the formatting feature  validation.py, service.py, router.py
+  data/        the data cleaning feature   validation.py (is this upload safe?)
+    engine/      reader > schema > quality; values.py reads single values, kinds.py knows each type of column
   accounts/    who you are, what you may do
   core/        settings, database, middleware, rate limits, keys.py, crypto.py, columns.py (encrypted columns)
   web/static/  the interface (no build step)
@@ -42,6 +46,45 @@ request, and `work()`, which does the job and returns files and column values). 
 resuming after a restart and deletion are inherited. `test_jobs.py` proves it with a made-up feature.
 
 `FormatSpec` is the contract in the middle. The interpreter only produces one; the engine only consumes one.
+
+### How a data file is read
+
+- Every value is kept as text, exactly as written. Types are worked out afterwards and never stored back into the cells.
+- Every row gets a permanent number. Rows that are not data (empty rows, titles above the table) are listed in
+  `Table.skipped` with their row number and reason.
+- The header is the first row about as wide as the table whose cells look like names, not data. A list of plain words
+  without a header looks the same as one with a header, so the user can correct this (`has_header`).
+- Excel stores a phone number as a number. If the cell format is `00000000000`, the leading zeros are put back, because
+  that is what the user sees in Excel. Numbers of 16 digits or more are reported: Excel has already lost their end.
+- Formulas are never run. Their last saved result is used, and formulas without one are counted.
+- A date such as 03/04/2026 keeps both readings. The column settles it only if all its clear dates agree on one order.
+
+### The Data quality score
+
+It measures whether data is **complete, valid, consistent and unique**, not whether each fact is true.
+With N cells and R rows in the original table:
+
+| Measure | Formula | Weight |
+|---|---|---|
+| Completeness | 100 x (1 - missing cells / N) | 0.35 |
+| Validity | 100 x (1 - invalid cells / N) | 0.30 |
+| Consistency | 100 x (1 - inconsistent cells / N) | 0.20 |
+| Uniqueness | 100 x (1 - repeated rows / R) | 0.15 |
+
+- **Missing:** blank, or a word that means empty (`N/A`, `nil`, `-`). Blank cells in optional columns are not missing.
+- **Invalid:** impossible for its column: 31/02/2026, `8.03E+09` as a phone number, `#REF!`, `5k` as an amount.
+- **Inconsistent:** readable, but not written like most of its column, with untidy spaces, or a date with two readings.
+- **Repeated:** the same as an earlier row, or using its unique number again.
+
+A cell counts once at most. Scores are rounded down, so 100 means that nothing at all was found.
+
+*Why deleting never pays off.* After cleaning, the score is still measured against the original table. A value that was
+there and is gone counts as missing, even in an optional column. A row removed without an accepted reason counts as missing
+entirely. Both still take part in every comparison, so nothing else changes. Missing has the highest weight, so replacing
+any fault by a gap can only lower the score. `test_random_deletions_never_raise_the_score` tries this at random.
+
+*Example* (`test_a_small_table_by_hand`): 5 rows and 4 columns with 2 missing, 2 invalid and 2 inconsistent cells and 1
+repeated row give 90, 90, 90 and 80. Overall: 0.35 x 90 + 0.30 x 90 + 0.20 x 90 + 0.15 x 80 = 88.5.
 
 ### How a job survives
 
@@ -103,6 +146,7 @@ resuming after a restart and deletion are inherited. `test_jobs.py` proves it wi
 | Changed, swapped, cut or planted files | Every 256 KB chunk is authenticated with its position, its owner, job and file name. A refusal is logged by `tidydoc.security` with ids only |
 | A changed original | SHA-256 taken on arrival and compared after every run |
 | Private data in the logs | Errors are logged by type and place only; database errors hide their values; unexpected errors never reach the web server's own log |
+| Hostile workbooks | Real unpacked size measured, macros, document types and disguised encodings refused, outside links never loaded, formulas never run, rows, columns and cell length limited |
 | Left-over private files | Deleted after 24 hours, on request, and with the account |
 
 `pip-audit` reports CVE-2026-137940 in Pillow, which has no fixed release yet. It needs the `ImageMath` module, which
@@ -137,6 +181,9 @@ rate-limited.
 - Formatting instructions, saved formats, names and email addresses of accounts are stored as plain text.
 - Somebody who can write to the disk could put back an older result of the same document. It would still be the owner's own.
 - Run `rotate-keys` at a quiet moment: a correction saved in the same instant could be replaced by the previous result.
+- Data files: up to 200,000 rows, 200 columns and 4 million cells. Old `.xls` files are refused.
+- A mostly empty file can still score above 60, because empty cells are not also invalid. Completeness shows the problem.
+- The kind of a column is informed guesswork from its name and values.
 - Not supported: PDF and old .doc uploads, columns, watermarks, automatic heading numbers.
 
 ## 6. Growing it
@@ -164,3 +211,4 @@ rate-limited.
 | 1 | Shared job system (`app/jobs`), safe error logs, GitHub Actions | Database errors repeated user data; the web server printed full error messages even though the app handled them; two tests depended on the computer (footer text order, a 30-second wait) |
 | 2 | AES-256-GCM for files, names and reports; master key commands; fingerprints | After the upgrade, SQLite's side file still held the old readable names; one damaged row would have blocked the clean-up of everybody's files |
 | 3 | Redis limits, queue and cache; separate worker; jobs claimed in the database | RQ stores pickles by default; a worker stopped by its time limit would have left LibreOffice running; the search for private data in Redis first missed RQ's compressed entries |
+| 4 | Data reader, column types, Data quality score | "marketing 2026" was read as a date in March; a shortcut for phone numbers accepted ranges that do not exist (0900, 0918); cells with only an invisible character did not count as empty |

@@ -270,6 +270,7 @@ def imports_of(package):
 @pytest.mark.parametrize(("package", "forbidden"), [
     ("spec", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.engine")),
     ("engine", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.accounts")),
+    ("data/engine", ("fastapi", "sqlalchemy", "app.core", "app.jobs", "app.documents", "app.accounts", "app.spec")),
     ("jobs", ("fastapi", "app.documents", "app.engine", "app.spec", "app.accounts")),
     ("core", ("app.jobs", "app.documents", "app.accounts", "app.engine")),
 ])  # fmt: skip

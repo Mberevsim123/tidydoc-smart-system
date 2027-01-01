@@ -11,14 +11,18 @@ from pathlib import PurePosixPath, PureWindowsPath
 from lxml import etree
 
 from ..core.errors import AppError
+from ..core.packages import OLD_OFFICE, PackageLimits, PackageWording, check_package
 
-MAX_FILES = 3000
-MAX_UNPACKED = 250 * 1024 * 1024
-MAX_XML_PART = 60 * 1024 * 1024
+LIMITS = PackageLimits()
 MAX_TEXT_CHARS = 2_000_000
 MAX_PIXELS = 60_000_000
 EXTENSIONS = {".docx", ".txt", ".md"}
 MAIN_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+SAY = PackageWording(
+    too_large="That document is too large once unpacked.",
+    damaged="That file is damaged or is not a real Word document.",
+    macros="Documents with macros are not accepted. Save it as an ordinary .docx and try again.",
+)
 RELATIONSHIPS = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 # Fields that can pull in other files or start programs.
 ACTIVE_FIELDS = re.compile(r"\b(?:DDEAUTO|DDE|INCLUDETEXT|INCLUDEPICTURE|IMPORT|LINK|DATABASE)\b", re.I)
@@ -60,13 +64,13 @@ class DocxSanitiser:
         self._content = content
 
     def run(self) -> bytes:
-        if self._content[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        if self._content[:8] == OLD_OFFICE:
             raise AppError(
                 "This file is password-protected or in an old Word format. Save it as an ordinary .docx and try again."
             )
         try:
             with zipfile.ZipFile(io.BytesIO(self._content)) as package:
-                self._check_package(package)
+                check_package(package, MAIN_TYPE, LIMITS, SAY)
                 return self._rewrite(package)
         except (
             zipfile.BadZipFile,
@@ -76,23 +80,7 @@ class DocxSanitiser:
             KeyError,
             etree.XMLSyntaxError,
         ) as error:
-            raise AppError("That file is damaged or is not a real Word document.") from error
-
-    def _check_package(self, package: zipfile.ZipFile) -> None:
-        entries = package.infolist()
-        if len(entries) > MAX_FILES or sum(e.file_size for e in entries) > MAX_UNPACKED:
-            raise AppError("That document is too large once unpacked.")
-        names = [e.filename for e in entries]
-        if len(set(names)) != len(names) or any(
-            n.startswith(("/", "\\")) or ".." in n.split("/") for n in names
-        ):
-            raise AppError("That file is damaged or is not a real Word document.")
-        if any("vbaproject" in n.lower() or "/activex/" in n.lower() for n in names):
-            raise AppError(
-                "Documents with macros are not accepted. Save it as an ordinary .docx and try again."
-            )
-        if MAIN_TYPE not in package.read("[Content_Types].xml").decode("utf-8", "replace"):
-            raise AppError("That file is damaged or is not a real Word document.")
+            raise AppError(SAY.damaged) from error
 
     def _rewrite(self, package: zipfile.ZipFile) -> bytes:
         output = io.BytesIO()
@@ -103,10 +91,10 @@ class DocxSanitiser:
                     continue
                 # Read with a cap: the size written in a zip header can be a lie.
                 with package.open(entry) as stream:
-                    data = stream.read(MAX_UNPACKED - total + 1)
+                    data = stream.read(LIMITS.unpacked - total + 1)
                 total += len(data)
-                if total > MAX_UNPACKED:
-                    raise AppError("That document is too large once unpacked.")
+                if total > LIMITS.unpacked:
+                    raise AppError(SAY.too_large)
                 name = entry.filename.lower()
                 if name.endswith((".xml", ".rels")):
                     data = self._clean_xml(data, name.endswith(".rels"))
@@ -117,11 +105,11 @@ class DocxSanitiser:
 
     @staticmethod
     def _clean_xml(data: bytes, relationships: bool) -> bytes:
-        if len(data) > MAX_XML_PART:
-            raise AppError("That document is too large once unpacked.")
+        if len(data) > LIMITS.xml_part:
+            raise AppError(SAY.too_large)
         root = etree.fromstring(data, etree.XMLParser(**_PARSER))
         if root.getroottree().docinfo.doctype:
-            raise AppError("That file is damaged or is not a real Word document.")
+            raise AppError(SAY.damaged)
         changed = False
         if relationships:
             for relation in root.iter(RELATIONSHIPS):

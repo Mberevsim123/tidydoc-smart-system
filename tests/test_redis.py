@@ -391,23 +391,28 @@ def test_an_interrupted_renderer_stops_its_program(tmp_path):
     with pytest.raises(RenderError):
         Renderer(timeout=1, program=str(program)).to_pdf(b"x")
 
+    pid = tmp_path / "pid"
+    pid.unlink(missing_ok=True)
     renderer = Renderer(timeout=50, program=str(program))
 
     class OutOfTime(Exception):
         pass
 
     def interrupt(*_):
-        raise OutOfTime
+        if pid.exists() and pid.read_text().strip():  # only once the program really runs
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            raise OutOfTime
 
     previous = signal.signal(signal.SIGALRM, interrupt)  # how RQ enforces its time limit
-    signal.setitimer(signal.ITIMER_REAL, 1)
+    signal.setitimer(signal.ITIMER_REAL, 0.1, 0.1)
     try:
         with pytest.raises(OutOfTime):
             renderer.to_pdf(b"x")
     finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
     with pytest.raises(ProcessLookupError):
-        os.kill(int((tmp_path / "pid").read_text()), 0)
+        os.kill(int(pid.read_text()), 0)
 
 
 # ---- real processes ------------------------------------------------------------------------------------------------------
