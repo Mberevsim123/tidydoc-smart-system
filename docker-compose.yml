@@ -1,0 +1,13 @@
+services:
+  web:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]   # put an HTTPS proxy such as Caddy in front
+    env_file: [{ path: .env, required: false }]
+    volumes: ["data:/srv/data"]
+    restart: unless-stopped
+    mem_limit: 2g
+    pids_limit: 300
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

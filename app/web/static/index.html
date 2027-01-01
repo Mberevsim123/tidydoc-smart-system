@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Upload a scattered document, say how it should look, and download it ready.">
+  <meta name="theme-color" content="#0c3b2e">
+  <title>TidyDoc</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="#/"><img src="/static/icon.svg" alt="" width="28" height="28">TidyDoc</a>
+    <nav aria-label="Main">
+      <a href="#/documents" id="nav-documents" hidden>My documents</a>
+      <button type="button" class="quiet" id="nav-account">Sign in</button>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section id="view-new">
+      <div class="hero">
+        <h1>Scattered document in. <mark>Tidy document out.</mark></h1>
+        <p>Say how you want it to look. We do all the formatting, and your words stay exactly as you wrote them.</p>
+      </div>
+      <form id="form-new" class="sheet" novalidate>
+        <fieldset>
+          <legend>Your document</legend>
+          <div class="tabs" role="tablist" aria-label="How to add your document">
+            <button type="button" role="tab" id="tab-file" aria-controls="panel-file" aria-selected="true">Upload a file</button>
+            <button type="button" role="tab" id="tab-text" aria-controls="panel-text" aria-selected="false" tabindex="-1">Paste text</button>
+          </div>
+          <div id="panel-file" role="tabpanel" aria-labelledby="tab-file">
+            <label class="drop" id="drop">
+              <input type="file" id="file" accept=".docx,.txt,.md">
+              <strong id="file-name">Choose a Word document</strong>
+              <span id="file-note">.docx, .txt or .md, up to 20 MB</span>
+            </label>
+          </div>
+          <div id="panel-text" role="tabpanel" aria-labelledby="tab-text" hidden>
+            <label class="sr" for="text">Your text</label>
+            <textarea id="text" rows="8" placeholder="Paste text from ChatGPT, WhatsApp, email or anywhere else"></textarea>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>How should it look?</legend>
+          <label class="sr" for="ask">Formatting instructions</label>
+          <textarea id="ask" rows="5" maxlength="2000" placeholder="Times New Roman 12, double spacing, justified, chapter titles bold and centred, page numbers at the bottom, table of contents"></textarea>
+          <div class="chips" id="examples" aria-label="Start from a ready format"></div>
+          <div class="reading" id="reading" aria-live="polite"></div>
+        </fieldset>
+        <p class="problem" id="new-problem" role="alert" hidden></p>
+        <button class="primary" id="go">Format my document</button>
+      </form>
+    </section>
+
+    <section id="view-document" hidden>
+      <a class="back" href="#/">Format another document</a>
+      <h1 id="doc-name"></h1>
+      <div id="doc-progress" class="progress" role="status" hidden><span class="lines" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="doc-progress-text">Formatting your document…</span></div>
+      <div id="doc-failed" class="sheet" hidden><p class="problem" id="doc-error"></p></div>
+      <div id="doc-ready" hidden>
+        <div class="bar">
+          <a class="primary" id="get-docx" download>Download Word</a>
+          <a class="secondary" id="get-pdf" download>Download PDF</a>
+        </div>
+        <ul class="notes" id="doc-warnings"></ul>
+        <div class="pages" id="pages" tabindex="0" aria-label="Preview of your pages"></div>
+        <p class="facts" id="facts"></p>
+      </div>
+      <form id="form-refine" class="sheet" hidden novalidate>
+        <h2>Want something changed?</h2>
+        <div class="row">
+          <label class="sr" for="refine">What should change</label>
+          <input id="refine" maxlength="2000" autocomplete="off" placeholder="Make the headings bigger">
+          <button class="primary">Change it</button>
+        </div>
+        <p class="problem" id="refine-problem" role="alert" hidden></p>
+        <h3>Applied</h3>
+        <div class="reading" id="doc-reading"></div>
+        <button type="button" class="quiet" id="save-format">Save these instructions to use again</button>
+      </form>
+    </section>
+
+    <section id="view-documents" hidden>
+      <h1>My documents</h1>
+      <p>Files are deleted automatically 24 hours after you upload them.</p>
+      <ul class="list" id="documents"></ul>
+      <p class="empty" id="documents-empty" hidden>Nothing here yet. <a href="#/">Format your first document</a>.</p>
+    </section>
+  </main>
+
+  <dialog id="sign" aria-labelledby="sign-title">
+    <form id="form-sign" novalidate>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+      <h2 id="sign-title">Create your free account</h2>
+      <p id="sign-why">Your documents stay private to you.</p>
+      <label id="sign-name-row">Name<input id="sign-name" autocomplete="name" maxlength="80"></label>
+      <label>Email<input id="sign-email" type="email" autocomplete="email" inputmode="email" maxlength="254"></label>
+      <label>Password<input id="sign-password" type="password" autocomplete="new-password" maxlength="128"><small id="sign-hint">At least 10 characters. Three random words work well.</small></label>
+      <p class="problem" id="sign-problem" role="alert" hidden></p>
+      <button class="primary" id="sign-go">Create account</button>
+      <button type="button" class="quiet" id="sign-switch">I already have an account</button>
+    </form>
+  </dialog>
+
+  <dialog id="account" aria-labelledby="account-title">
+    <form id="form-password" novalidate>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+      <h2 id="account-title">Your account</h2>
+      <p id="account-email"></p>
+      <button type="button" class="secondary" id="sign-out">Sign out</button>
+      <h3>Change password</h3>
+      <label>Current password<input id="pw-current" type="password" autocomplete="current-password" maxlength="128"></label>
+      <label>New password<input id="pw-new" type="password" autocomplete="new-password" maxlength="128"></label>
+      <p class="problem" id="pw-problem" role="alert" hidden></p>
+      <button class="secondary">Change password</button>
+      <h3>Delete account</h3>
+      <p>This removes your account, documents and saved formats for good. Enter your current password above first.</p>
+      <button type="button" class="danger" id="delete-account">Delete my account</button>
+    </form>
+  </dialog>
+
+  <dialog id="naming" aria-labelledby="naming-title">
+    <form id="form-naming" novalidate>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+      <h2 id="naming-title">Save this format</h2>
+      <label>Name<input id="naming-name" maxlength="60" placeholder="My department's format"></label>
+      <p class="problem" id="naming-problem" role="alert" hidden></p>
+      <button class="primary">Save format</button>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>TidyDoc needs JavaScript to be turned on.</noscript>
+</body>
+</html>
